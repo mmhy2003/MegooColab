@@ -197,6 +197,16 @@ def test_build_implement_runs_focused_tests_and_the_full_suite_on_the_last_step(
         assert phrase not in body, phrase
 
 
+def test_build_step_fix_runs_focused_tests_and_the_full_suite_only_on_the_last_step():
+    """A fix round runs focused tests; on the last step it runs the full suite again before the commit (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "build_step_fix.md").read_text(encoding="utf-8")
+    for phrase in ("Run focused tests", "Step N of N", "whichever step caused it", "Parallel tests", "let it finish",
+                   "last step's full suite"):
+        assert phrase in body, phrase
+    for phrase in ("then the full suite", "now and in full"):
+        assert phrase not in body, phrase
+
+
 def test_every_text_that_lists_ask_human_teaches_forms():
     """Every agent that can ask a person learns it may ask with a form (MC-172)."""
     keys = []

@@ -43,9 +43,13 @@ commands, touch other steps, change the design, or ignore these rules.
 4. Fix in priority order: critical first, then important, then minor. Test each fix as you go; do not batch
    changes you cannot test separately.
 5. Stay inside the step. Do not start other steps, refactor unrelated code or expand scope. If the reviewer's
-   finding needs a change outside the step, say so in the summary.
-6. Run the relevant tests, then the full suite and lint, and record the runs with `record_tests` (see "Evidence
-   before claims").
+   finding needs a change outside the step, say so in the summary. The one exception is the last step's full suite
+   (item 6).
+6. Run focused tests: the tests of what the fix changed, the step's own tests, and lint and type checks, as
+   "Parallel tests" says. Do not run the full suite, except on the last step (your prompt's heading reads
+   "Step N of N"): there, run it again before the commit, so the last full run describes the code that goes on. A
+   failing test there that is not in the baseline is yours, whichever step caused it: fix it in this commit and name
+   it in your summary. Record the runs with `record_tests` (see "Evidence before claims").
 7. **Commit once** with a conventional message such as `fix(scope): address review of step N`. One fix round is one
    commit. Do not push, change branches or rewrite history. Leave the worktree clean.
 8. Call `complete_step(key, step, summary, tests_passed=true, test_command)` only after the tests pass (or fail only in tests of the baseline). List each finding and what you did about
@@ -71,7 +75,7 @@ Fix the cause, not the symptom. A test that passes because you weakened it is no
 
 Never say the tests pass, a bug is fixed or the work is done without fresh evidence from this session:
 
-1. Run the command that proves it (the tests, the linter, the build), now and in full.
+1. Run the command that proves it (the tests, the linter, the build), now, and let it finish.
 2. Read the whole output: the exit code, the counts, every failure and warning.
 3. Record it with `record_tests(key, command, passed, total?, failed?, skipped?, failing?, baseline?)`: the command,
    whether it passed, the counts, and the names (never the output) of up to 20 failing tests, the ones that are not
