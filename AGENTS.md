@@ -36,8 +36,10 @@ and [docs/releasing.md](docs/releasing.md) is the full reference for releases.
   `megoocolab-runner services run <set> -- <command>` (sets in `megoocolab.toml`): it starts this worktree's own
   containers on free ports, gives the command their addresses, and removes them when the command ends, pass or fail.
   Two worktrees can run checks at the same time.
-- **Backend** (`backend/`): `megoocolab-runner services run test -- uv run pytest` (add `-q -n auto` for the whole
-  suite).
+- **Backend** (`backend/`): the tests of what you changed with
+  `megoocolab-runner services run test -- uv run pytest tests/<area> -q`, and anything broader always in parallel
+  with `-q -n auto` (the whole suite: `megoocolab-runner services run test -- uv run pytest -q -n auto`). Never run
+  two pytest commands at the same time.
 - **Migrations** (`backend/`): generate them on the `migrate` set's scratch database, never the dev database `megoo`:
 
   ```bash

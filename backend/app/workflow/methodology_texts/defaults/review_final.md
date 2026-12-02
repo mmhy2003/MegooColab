@@ -49,6 +49,8 @@ context, not only the diff.
    The `## Recorded test runs` section lists every test run the agents recorded (command, counts, failing test
    names). A step that claims passing tests with no recorded run that passed or failed only baseline tests is an
    `important` finding.
+   Steps report focused runs (the step's own tests and the tests of what it touches), and that is expected: it is
+   not a finding. The last step's recorded whole-suite run is the Build's whole-suite evidence.
 6. **Architecture and quality.** Clear responsibilities, existing patterns followed, no needless coupling,
    migrations and docs updated where the change requires it.
 7. **Decisions.** The `## Decisions the agent recorded` section lists every choice the agents made on their own
