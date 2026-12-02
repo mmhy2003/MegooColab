@@ -95,6 +95,21 @@ when it finishes, and its result is never read. Run long commands, such as a ful
 and wait for them. If your shell tool takes a time limit, give the command one long enough for it to finish (up to
 3 hours). Never end your turn to wait for a command."""
 
+# Most of an agent's time went to running tests, often serially (MC-236): sessions that run tests are told to use the
+# test runner's own workers whenever the project can, also when the project documents no parallel command.
+PARALLEL_NOTE = """## Parallel tests
+Run tests in parallel whenever the project can: a full suite always, and a focused run that covers more than a few
+test files.
+- If the project documents a parallel command (AGENTS.md, the README, `megoocolab.toml`, the plan), use it.
+- If it documents none, check whether its test runner can run in parallel as installed (for example `pytest -n auto`
+  when `pytest-xdist` is a dependency; `go test` and Vitest already do; Jest's `--maxWorkers`) and use that.
+  Never add a dependency for it.
+- Parallel means the test runner's own workers, in one command. Never start two test commands at the same time.
+- A test that fails in a parallel run: run it again on its own and record both runs. If it passes alone, it is not
+  parallel-safe: say so in your summary. If many tests do this, run the suite serially for this task and say so.
+- Run the full suites of one task the same way (the baseline, the last step, the finish), so they can be compared.
+- If the project's tests can't run in parallel at all, say so in your summary, so a person can add it."""
+
 # What an agent remembers about a library may be out of date. Context7 (an MCP server a person may add through the
 # Tool Hub) serves current library documentation; a session that doesn't have it carries on without it.
 DOCS_NOTE = """## Library documentation
@@ -335,7 +350,10 @@ async def build_prompt(
 
     def render() -> str:
         parts = [meth.body_md.rstrip()]
-        parts.append(READ_ONLY_NOTE if role in READ_ONLY_ROLES else FOREGROUND_NOTE)
+        if role in READ_ONLY_ROLES:
+            parts.append(READ_ONLY_NOTE)
+        else:
+            parts.extend((FOREGROUND_NOTE, PARALLEL_NOTE))
         parts.append(DOCS_NOTE)
         desc_note = "\n(Description truncated to fit the prompt size limit.)" if "desc" in notes else ""
         parts.append(

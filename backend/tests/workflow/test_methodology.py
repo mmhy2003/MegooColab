@@ -187,6 +187,50 @@ def test_baseline_texts():
         assert "baseline=true" not in text(key), key
 
 
+def test_build_implement_runs_focused_tests_and_the_full_suite_on_the_last_step():
+    """A step runs focused tests; the full suite runs for the baseline, on the last step and at the finish (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "build_implement.md").read_text(encoding="utf-8")
+    for phrase in ("## Which tests to run", "**focused tests**", "Step N of N", "whichever step caused it",
+                   "On a one-step plan", "Parallel tests", "let it finish", "The one\n  exception"):
+        assert phrase in body, phrase
+    for phrase in ("the full suite before you finish", "now and in full"):
+        assert phrase not in body, phrase
+
+
+def test_build_step_fix_runs_focused_tests_and_the_full_suite_only_on_the_last_step():
+    """A fix round runs focused tests; on the last step it runs the full suite again before the commit (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "build_step_fix.md").read_text(encoding="utf-8")
+    for phrase in ("Run focused tests", "Step N of N", "whichever step caused it", "Parallel tests", "let it finish",
+                   "last step's full suite"):
+        assert phrase in body, phrase
+    for phrase in ("then the full suite", "now and in full"):
+        assert phrase not in body, phrase
+
+
+def test_reviewers_accept_focused_test_runs():
+    """A step's evidence is a focused run; the last step's whole-suite run is the Build's whole-suite evidence
+    (MC-236)."""
+    def text(key: str) -> str:
+        return (methodology.DEFAULTS_DIR / f"{key}.md").read_text(encoding="utf-8")
+
+    step = text("build_step_review")
+    for phrase in ("evidence is a focused run", "did not run the whole suite is not a finding", "cover the diff",
+                   "Step N of N", "no recorded whole-suite run is an `important` finding", "parallel run"):
+        assert phrase in step, phrase
+    final = text("review_final")
+    for phrase in ("Steps report focused runs", "whole-suite evidence"):
+        assert phrase in final, phrase
+
+
+def test_plan_asks_for_focused_step_commands_and_a_parallel_final_verification():
+    """The planner writes focused test commands into steps and the full suite, in parallel, into the final
+    verification (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "plan.md").read_text(encoding="utf-8")
+    for phrase in ("test command is focused", 'Never write "run the full suite"', "parallel form", "as installed",
+                   "say so in one line"):
+        assert phrase in body, phrase
+
+
 def test_every_text_that_lists_ask_human_teaches_forms():
     """Every agent that can ask a person learns it may ask with a form (MC-172)."""
     keys = []

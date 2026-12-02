@@ -45,6 +45,12 @@ Check:
    test command, is never approved, unless the only failing tests also fail in the test baseline. If reading the
    code raises a specific doubt that the reported run does not answer, name the focused test that should be run
    (file and case) in a finding.
+   A step's evidence is a focused run: the step's own tests, the tests of what it touches, and lint and type checks.
+   A step that did not run the whole suite is not a finding. Judge whether the recorded runs cover the diff: when
+   the diff touches an area whose tests the runs plainly leave out, name those tests in an `important` finding. On
+   the last step (your prompt's heading reads "Step N of N"), the implementer runs the whole suite before the commit:
+   no recorded whole-suite run is an `important` finding. A test the implementer shows failing only in a parallel run
+   and passing on its own (both runs recorded) is not a finding against the step.
    The `## Recorded test runs` section lists the runs the implementer recorded for this step (command, counts,
    failing test names). A step that claims passing tests with no recorded run that passed or failed only baseline
    tests is an `important` finding. When the prompt has a `## Test baseline` section (the full suite before step 1
