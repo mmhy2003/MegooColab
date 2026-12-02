@@ -222,6 +222,15 @@ def test_reviewers_accept_focused_test_runs():
         assert phrase in final, phrase
 
 
+def test_plan_asks_for_focused_step_commands_and_a_parallel_final_verification():
+    """The planner writes focused test commands into steps and the full suite, in parallel, into the final
+    verification (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "plan.md").read_text(encoding="utf-8")
+    for phrase in ("test command is focused", 'Never write "run the full suite"', "parallel form", "as installed",
+                   "say so in one line"):
+        assert phrase in body, phrase
+
+
 def test_every_text_that_lists_ask_human_teaches_forms():
     """Every agent that can ask a person learns it may ask with a form (MC-172)."""
     keys = []
