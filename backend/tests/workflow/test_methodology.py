@@ -207,6 +207,21 @@ def test_build_step_fix_runs_focused_tests_and_the_full_suite_only_on_the_last_s
         assert phrase not in body, phrase
 
 
+def test_reviewers_accept_focused_test_runs():
+    """A step's evidence is a focused run; the last step's whole-suite run is the Build's whole-suite evidence
+    (MC-236)."""
+    def text(key: str) -> str:
+        return (methodology.DEFAULTS_DIR / f"{key}.md").read_text(encoding="utf-8")
+
+    step = text("build_step_review")
+    for phrase in ("evidence is a focused run", "did not run the whole suite is not a finding", "cover the diff",
+                   "Step N of N", "no recorded whole-suite run is an `important` finding", "parallel run"):
+        assert phrase in step, phrase
+    final = text("review_final")
+    for phrase in ("Steps report focused runs", "whole-suite evidence"):
+        assert phrase in final, phrase
+
+
 def test_every_text_that_lists_ask_human_teaches_forms():
     """Every agent that can ask a person learns it may ask with a form (MC-172)."""
     keys = []

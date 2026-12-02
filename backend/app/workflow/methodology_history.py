@@ -68,6 +68,7 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "9193479e7f8ffca14daa85bbf047e22a2a157cc1c08501942da2308d3ef8f7df",
         "f693cde408895d94dfe268a74934e7dd1253744406e4a9ea53877da1cb70ccac",
         "a2ee3f5a4b14c759ed3ec107fe7031b515c19e93c939ddd5f862b1010f3ebd95",
+        "3c91696a8ecab3c3019197aad83b5d1c28b40c831b7353d390e456753c4b5256",
     ],
     "build_step_fix": [
         "fd5729364fa62da230ff345f9058ac228df7ce5ad3649700533f6ffde94dbade",
@@ -84,6 +85,7 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "6db3cbdffef160f5f2695019694b23d3b23e820cf643ab250b072c5548e2e4a2",
         "2cbb6ef94c2c9b5ec9b75ad286ab5f3d697dd513dee091ec545da9778838652f",
         "2470be6753c0b87959e37a7de3f3f8a40476884fc770934beb443c9062e328f5",
+        "3c9d6b017bd7706b4d382204cbebdcde90a57b6b53b688ccf226eacd3da31f0c",
     ],
     "review_fix": [
         "a423e90a0cb1645f5e3770bc2797007a953e38c64ded16f835ea5033fc641879",
