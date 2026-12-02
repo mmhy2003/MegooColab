@@ -293,6 +293,22 @@ async def test_working_roles_run_long_commands_in_the_foreground(client, db):
         assert words in context.FOREGROUND_NOTE
 
 
+async def test_working_roles_run_tests_in_parallel(client, db):
+    """Most of an agent's time went to running tests serially (MC-236): a role that runs tests is told to use the
+    test runner's own workers whenever the project can, right after the long-commands note."""
+    task = await _setup(client, db)
+    for role in (RunRole.implement, RunRole.step_fix, RunRole.final_fix, RunRole.finish):
+        prompt, _ = await context.build_prompt(db, task, role)
+        after_foreground = prompt.index(context.FOREGROUND_NOTE) + len(context.FOREGROUND_NOTE) + 2
+        assert prompt.index(context.PARALLEL_NOTE) == after_foreground, role
+    for role in (RunRole.brainstorm, RunRole.plan, RunRole.step_review, RunRole.final_review):
+        prompt, _ = await context.build_prompt(db, task, role)
+        assert "## Parallel tests" not in prompt, role
+    for words in ("whenever the project can", "as installed", "Never add a dependency", "on its own",
+                  "at the same time", "say so in your summary"):
+        assert words in context.PARALLEL_NOTE, words
+
+
 async def test_every_role_checks_library_docs_in_the_kb_then_context7(client, db):
     """What an agent remembers about a library may be out of date: every session is told to look in the Knowledge
     Base first, then in Context7 when it has Context7's tools, after the session note."""
@@ -302,7 +318,7 @@ async def test_every_role_checks_library_docs_in_the_kb_then_context7(client, db
             continue  # a chat's task; built the same way (test_chats)
         prompt, _ = await context.build_prompt(db, task, role)
         note = context.READ_ONLY_NOTE if role in (RunRole.brainstorm, RunRole.plan, RunRole.step_review,
-                                                   RunRole.final_review) else context.FOREGROUND_NOTE
+                                                   RunRole.final_review) else context.PARALLEL_NOTE
         assert prompt.index(context.DOCS_NOTE) == prompt.index(note) + len(note) + 2, role
     for words in ("Knowledge Base first", "kb_search", "Context7", "resolve-library-id", "query-docs",
                   "out of date", "carry on without it"):
