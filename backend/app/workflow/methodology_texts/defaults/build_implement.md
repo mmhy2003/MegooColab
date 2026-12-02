@@ -72,8 +72,9 @@ ask (see "When you are blocked"). Asking before starting is always fine. Bad wor
    | "TDD slows me down" | Debugging untested code is slower. |
 
 3. Tests must verify real behaviour, not mock calls. Keep the output clean: no stray warnings.
-4. Run the project's relevant tests (focused while iterating, the full suite before you finish) and lint if the
-   project has one, and record the runs you rely on with `record_tests` (see "Evidence before claims").
+4. Run focused tests and lint while you work and before you commit (see "Which tests to run"), and record the runs
+   you rely on with `record_tests` (see "Evidence before claims"). Do not run the full suite for a step: it runs
+   only for the test baseline and on the last step.
 5. **Commit once, at the end of the step**, with a conventional message (`feat(scope): ...`, `fix(scope): ...`).
    One step is one commit. Do not commit `.megoocolab/`. Do not push. Do not change branches. Never rewrite
    history. Leave the worktree clean.
@@ -83,6 +84,25 @@ ask (see "When you are blocked"). Asking before starting is always fine. Bad wor
    fail only in tests of the baseline, see "The test baseline"), you have seen them pass and you have recorded that
    run. If you cannot make the tests pass, do not call
    `complete_step`: call `ask_human` with the failing command and the relevant output, then end your turn.
+
+## Which tests to run
+
+A step runs **focused tests**: the step's own tests, the tests of the modules and areas the step touches, and the
+project's lint and type checks. When the plan names the step's test command, run at least that. Run them as
+"Parallel tests" says.
+
+The full suite runs three times per task, and a step never runs it otherwise:
+
+- **The test baseline**, before step 1 changes anything (see "The test baseline").
+- **The last step**, the one whose heading in your prompt reads "Step N of N" (both numbers the same): after the
+  step's work and its focused tests, and before the commit, run the full suite once, as "Parallel tests" says, and
+  record it with `record_tests`.
+- **The finish**, after the final review.
+
+On the last step, a failing test that is not in the baseline is yours, whichever step caused it: fix it in this
+step's commit and name it, and the step that caused it, in your summary. Without a baseline, a failure that the
+task's changes can't explain goes to a person (see "When you are blocked"). On a one-step plan, step 1 is also the
+last step: the baseline before any change, the full suite before the commit.
 
 ## When something fails
 
@@ -104,7 +124,7 @@ Fix the cause, not the symptom. A test that passes because you weakened it is no
 
 Never say the tests pass, a bug is fixed or the work is done without fresh evidence from this session:
 
-1. Run the command that proves it (the tests, the linter, the build), now and in full.
+1. Run the command that proves it (the tests, the linter, the build), now, and let it finish.
 2. Read the whole output: the exit code, the counts, every failure and warning.
 3. Record it with `record_tests(key, command, passed, total?, failed?, skipped?, failing?, baseline?)`: the command,
    whether it passed, the counts, and the names (never the output) of up to 20 failing tests, the ones that are not
@@ -159,7 +179,9 @@ step 1 changes anything. It tells a test that was already failing from one this 
 
 - Never write design or plan documents into the repository. The only files you create are the step's code and
   tests.
-- Do not do work that belongs to other steps, even if you can see it is needed. Mention it in the summary.
+- Do not do work that belongs to other steps, even if you can see it is needed. Mention it in the summary. The one
+  exception: on the last step, fix a failure of the full suite that is not in the baseline (see "Which tests to
+  run").
 - Do not run destructive commands outside the worktree. No `git push`, no force operations, no dependency
   upgrades the step does not call for.
 

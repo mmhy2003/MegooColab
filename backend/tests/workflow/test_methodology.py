@@ -187,6 +187,16 @@ def test_baseline_texts():
         assert "baseline=true" not in text(key), key
 
 
+def test_build_implement_runs_focused_tests_and_the_full_suite_on_the_last_step():
+    """A step runs focused tests; the full suite runs for the baseline, on the last step and at the finish (MC-236)."""
+    body = (methodology.DEFAULTS_DIR / "build_implement.md").read_text(encoding="utf-8")
+    for phrase in ("## Which tests to run", "**focused tests**", "Step N of N", "whichever step caused it",
+                   "On a one-step plan", "Parallel tests", "let it finish", "The one\n  exception"):
+        assert phrase in body, phrase
+    for phrase in ("the full suite before you finish", "now and in full"):
+        assert phrase not in body, phrase
+
+
 def test_every_text_that_lists_ask_human_teaches_forms():
     """Every agent that can ask a person learns it may ask with a form (MC-172)."""
     keys = []

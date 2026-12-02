@@ -60,6 +60,7 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "0e7dbe88ab3b98f5ce2b0add1227ee42b986b0aedeca502f8f978add24be1a50",
         "5a9d01b46dfc51b3d0195cbd78367346c185d8d3675d54e26e786e216531f030",
         "0b0ec55185d068fc3b4c1a000092002572967961bc5496419ce5145c402f9623",
+        "601dba423de842da8dcf375f2e567aa88696ed91c07821e25641b3cd7d04cd10",
     ],
     "build_step_review": [
         "1040468db7144eb9bd6ef78eaab5a8f8a3d461436897d6ab442d648c5b29d33f",
