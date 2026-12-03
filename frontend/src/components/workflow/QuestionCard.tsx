@@ -158,7 +158,15 @@ export function QuestionCard({
           </Button>
         </div>
       ) : answerable ? (
-        <div className="space-y-2">
+        <div
+          className="space-y-2"
+          // ⌘/Ctrl+Enter sends the highlighted choice, not the focused button; preventDefault keeps the browser from clicking that button too
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+            e.preventDefault();
+            sendSelected();
+          }}
+        >
           <ul className="space-y-1">
             {choices.map((c) => (
               <li key={c.id}>

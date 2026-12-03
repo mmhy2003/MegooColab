@@ -248,6 +248,51 @@ describe("QuestionCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalled());
   });
+
+  it("Ctrl+Enter and ⌘+Enter send the selected choice, also when another choice has the focus", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    const pg = screen.getByRole("button", { name: /Postgres/ });
+    pg.focus();
+    // false: the default (clicking the focused button) is prevented
+    expect(fireEvent.keyDown(pg, { key: "Enter", ctrlKey: true })).toBe(false);
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ choice: "sqlite" });
+    expect(pg).toHaveAttribute("aria-pressed", "false");
+    cleanup();
+    const meta = setup();
+    fireEvent.click(screen.getByRole("button", { name: /Postgres/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(meta.answers()).toHaveLength(1));
+    expect(meta.sentBody()).toEqual({ choice: "pg" });
+  });
+
+  it("Ctrl+Enter sends nothing with nothing selected, or with Other selected but empty", async () => {
+    const { answers } = setup();
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Enter", ctrlKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
+  });
+
+  it("Ctrl+Enter in the own-words box sends the typed text", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    const box = screen.getByLabelText("Your answer");
+    fireEvent.change(box, { target: { value: " MySQL " } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ text: "MySQL" });
+  });
+
+  it("plain Enter on a choice does not send", async () => {
+    const { answers } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter" });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
+  });
 });
 
 // the plan's example form, as backend/app/a2ui/service.py's wrap stores it
@@ -336,6 +381,18 @@ describe("QuestionCard with a form", () => {
     setup(formQuestion, false);
     expect(await screen.findByLabelText("Release name")).toBeDisabled();
     expect(screen.getByText("Waiting on the agent's owner, a project manager or an admin to answer.")).toBeInTheDocument();
+  });
+
+  it("Ctrl+Enter on a form question sends nothing", async () => {
+    const { answers } = setup(formQuestion);
+    await userEvent.type(await screen.findByLabelText("Release name"), "v1");
+    await waitFor(() => expect(send()).toBeEnabled());
+    fireEvent.keyDown(screen.getByLabelText("Release name"), { key: "Enter", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Answer in your own words instead" }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "Call it v1" } });
+    fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Enter", ctrlKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
   });
 });
 
