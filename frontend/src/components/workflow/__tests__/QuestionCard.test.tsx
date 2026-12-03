@@ -83,12 +83,45 @@ describe("QuestionCard", () => {
     expect(screen.getByRole("link", { name: "x" })).toHaveAttribute("href", "https://evil.example/p.png");
   });
 
-  it("sends the choice id as soon as one of its own choice buttons is clicked", async () => {
+  it("a choice click only selects it; nothing is sent", async () => {
+    const { answers } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Postgres/ })).toHaveAttribute("aria-pressed", "false");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
+  });
+
+  it("Send answer sends the selected choice", async () => {
     const { answers, sentBody } = setup();
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0][0]).toBe("/api/tasks/PAY-1/questions/q1/answer");
     expect(sentBody()).toEqual({ choice: "sqlite" });
+  });
+
+  it("changing the selection before Send sends the last one", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Postgres/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ choice: "pg" });
+  });
+
+  it("Send answer is disabled while nothing is selected", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeDisabled();
+  });
+
+  it("clicking the selected choice again keeps it selected", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeEnabled();
   });
 
   it("sends free text on Other, with a counter and a 4,000 character limit", async () => {
@@ -120,6 +153,7 @@ describe("QuestionCard", () => {
   it("says someone already answered on a 409", async () => {
     setup({}, true, new Response(JSON.stringify({ detail: "already_decided" }), { status: 409 }));
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone already answered.");
   });
 
@@ -211,6 +245,7 @@ describe("QuestionCard", () => {
     const onAnswered = vi.fn();
     setup({}, true, new Response(JSON.stringify({ detail: "already_decided" }), { status: 409 }), { onAnswered });
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalled());
   });
 });

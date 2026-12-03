@@ -166,7 +166,7 @@ export function QuestionCard({
                   type="button"
                   aria-pressed={selected === c.id}
                   disabled={busy}
-                  onClick={() => void send({ choice: c.id })}
+                  onClick={() => setSelected(c.id)}
                   className={`w-full rounded border px-2 py-1 text-left text-sm ${selected === c.id ? "border-cyan bg-surface-2" : "border-line hover:border-cyan"}`}
                 >
                   <span className="font-semibold">{c.label}</span>
