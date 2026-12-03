@@ -364,9 +364,10 @@ func CaptureAfter(dir string, before *Snapshot) (protocol.GitState, error) {
 
 // ownStash lists the stash entries made on one of this task's branches (see
 // ownBranch): the commit ids of the entries whose reflog subject is git's
-// "WIP on <name>: " or "On <name>: ", newest first. git writes only the part of
-// the branch name after its last "/" there, so an entry counts when a local
-// branch with that last part is one of this task's. The stash stack is shared
+// "WIP on <name>: " or "On <name>: ", newest first. git 2.34 writes only the
+// part of the branch name after its last "/" there, and newer git may write the
+// full name, so an entry counts when <name> is one of this task's branches or
+// when a local branch with that last part is. The stash stack is shared
 // by every worktree of the repository, so another task's entries, or the
 // developer's, are left out. No stash is not an error; a timeout or any other
 // failure is.
@@ -396,7 +397,7 @@ func ownStash(dir string, own func(string) bool) (string, error) {
 			rest, ok = strings.CutPrefix(subject, "On ")
 		}
 		// a branch name cannot hold ":"
-		if name, _, found := strings.Cut(rest, ":"); ok && found && owned[name] {
+		if name, _, found := strings.Cut(rest, ":"); ok && found && (own(name) || owned[name]) {
 			ids = append(ids, id)
 		}
 	}

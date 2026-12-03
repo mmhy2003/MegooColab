@@ -228,14 +228,15 @@ func hiddenGitFiles(dir string, own func(string) bool) (string, error) {
 		return "", err
 	}
 	h := sha256.New()
+	sharedPath := filepath.Join(p.common, "config")
 	for _, f := range []string{
-		filepath.Join(p.common, "config"),
+		sharedPath,
 		filepath.Join(p.common, "info", "attributes"),
 		filepath.Join(p.gitdir, "config.worktree"),
 		filepath.Join(p.common, "info", "exclude"),
 	} {
 		var b []byte
-		if f == filepath.Join(p.common, "config") {
+		if f == sharedPath {
 			b, err = sharedConfig(p.common, own)
 		} else {
 			b, err = os.ReadFile(f)

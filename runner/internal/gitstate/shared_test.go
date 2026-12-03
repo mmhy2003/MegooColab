@@ -3,6 +3,7 @@ package gitstate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -147,5 +148,32 @@ func TestDroppingOwnStashIsDirty(t *testing.T) {
 	run(t, a, "stash", "drop")
 	if st, _ := CaptureAfter(a, &before); !st.Dirty {
 		t.Fatalf("dropping the run's own stash was not noticed: %+v", st)
+	}
+}
+
+// git 2.34 writes the last part of the branch name in a stash subject ("WIP on
+// MEG-5-a: "); a git that writes the full name ("WIP on megoo/MEG-5-a: ") must
+// count the same. git stash store sets the subject, so either form can be made.
+func TestOwnStashWithTheFullBranchNameIsDirty(t *testing.T) {
+	_, a, b := pair(t)
+	before, err := CapturePrefixed(a, prefixA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, filepath.Join(b, "a.txt"), "b\n")
+	other := strings.TrimSpace(run(t, b, "stash", "create"))
+	run(t, b, "stash", "store", "-m", "WIP on megoo/MEG-6-b: other", other)
+	if st, err := CaptureAfter(a, &before); err != nil || st.Dirty {
+		t.Fatalf("another task's full-name stash: %+v, %v", st, err)
+	}
+	writeText(t, filepath.Join(a, "a.txt"), "a2\n")
+	id := strings.TrimSpace(run(t, a, "stash", "create"))
+	run(t, a, "checkout", "--", "a.txt") // only the stash entry differs, as after git stash
+	if st, err := CaptureAfter(a, &before); err != nil || st.Dirty {
+		t.Fatalf("before the entry is stored: %+v, %v", st, err)
+	}
+	run(t, a, "stash", "store", "-m", "WIP on megoo/MEG-5-a: mine", id)
+	if st, _ := CaptureAfter(a, &before); !st.Dirty {
+		t.Fatalf("the run's own full-name stash was not noticed: %+v", st)
 	}
 }
