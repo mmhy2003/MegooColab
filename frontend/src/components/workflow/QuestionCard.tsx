@@ -158,7 +158,15 @@ export function QuestionCard({
           </Button>
         </div>
       ) : answerable ? (
-        <div className="space-y-2">
+        <div
+          className="space-y-2"
+          // ⌘/Ctrl+Enter sends the highlighted choice, not the focused button; preventDefault keeps the browser from clicking that button too
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
+            e.preventDefault();
+            sendSelected();
+          }}
+        >
           <ul className="space-y-1">
             {choices.map((c) => (
               <li key={c.id}>
@@ -166,7 +174,7 @@ export function QuestionCard({
                   type="button"
                   aria-pressed={selected === c.id}
                   disabled={busy}
-                  onClick={() => void send({ choice: c.id })}
+                  onClick={() => setSelected(c.id)}
                   className={`w-full rounded border px-2 py-1 text-left text-sm ${selected === c.id ? "border-cyan bg-surface-2" : "border-line hover:border-cyan"}`}
                 >
                   <span className="font-semibold">{c.label}</span>

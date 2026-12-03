@@ -797,11 +797,11 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 		// Reported until the server has it: a report lost with a dropped connection is sent again by the next run.
 		report := created && start.Report
 		if created && start.Report {
-			if err := startbranch.Remember(repo, taskBranch, start); err != nil {
+			if err := startbranch.Remember(filepath.Join(m.cacheRoot, "branch-starts"), repo, taskBranch, start); err != nil {
 				fmt.Fprintf(logf, "runner: remembering the start branch: %v\n", err)
 			}
 		} else if !created && rs.Branch != nil && rs.Branch.StartBranch == "" {
-			start, report = startbranch.Recall(repo, taskBranch)
+			start, report = startbranch.Recall(filepath.Join(m.cacheRoot, "branch-starts"), repo, taskBranch)
 		}
 		if report {
 			r.emit("branch", map[string]any{

@@ -75,6 +75,8 @@ func Ensure(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, taskK
 // EnsureFrom is Ensure with the start point of a new branch: startPoint is
 // called only when the task's branch has to be created ("" is HEAD), and its
 // error is returned as is. created says the branch was created by this call.
+// A new branch has no upstream, so nothing is written to the repository's
+// shared config; the finish stage's push -u sets the upstream.
 func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, taskKey, title string,
 	startPoint func() (string, error)) (path, branch string, created bool, err error) {
 	if logw == nil {
@@ -128,7 +130,7 @@ func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, t
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return "", "", false, err
 	}
-	args := []string{"worktree", "add", "-b", branch, path}
+	args := []string{"worktree", "add", "--no-track", "-b", branch, path}
 	if _, e := git(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); e == nil {
 		args = []string{"worktree", "add", path, branch}
 		// another agent of this clone has the task's branch checked out (the pull request's reviewer is a second

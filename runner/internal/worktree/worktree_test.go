@@ -271,3 +271,27 @@ func TestEnsureSecondAgentGetsADetachedWorktree(t *testing.T) {
 		t.Fatalf("reuse = %q %v", again, err)
 	}
 }
+
+func TestEnsureNewBranchHasNoUpstream(t *testing.T) {
+	repo, cache := newRepo(t), t.TempDir()
+	origin := filepath.Join(t.TempDir(), "o.git")
+	runGit(t, filepath.Dir(origin), "init", "-q", "--bare", origin)
+	runGit(t, repo, "remote", "add", "origin", origin)
+	runGit(t, repo, "push", "-q", "origin", "HEAD:develop")
+	runGit(t, repo, "fetch", "-q", "origin")
+	cfg, err := os.ReadFile(filepath.Join(repo, ".git", "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-14", "x",
+		func() (string, error) { return "origin/develop", nil })
+	if err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if exec.Command("git", "-C", repo, "config", "--get", "branch.megoo/MEG-14-x.remote").Run() == nil {
+		t.Fatal("the new branch has an upstream")
+	}
+	if after, _ := os.ReadFile(filepath.Join(repo, ".git", "config")); string(after) != string(cfg) {
+		t.Fatalf("the shared config changed:\n%s", after)
+	}
+}

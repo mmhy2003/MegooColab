@@ -217,28 +217,3 @@ func StartPoint(ctx context.Context, logw io.Writer, repo, origin, branch string
 	fmt.Fprintf(logw, "runner: branch %q not found on origin or locally: %s\n", branch, why)
 	return "", ErrStartBranchMissing
 }
-
-// Remember stores where the task branch started in the repository's config
-// (branch.<name>.megoocolab-*), so a later run can report it again if the
-// first report never reached the server.
-func Remember(repo, branch string, res Result) error {
-	for k, v := range map[string]string{"start": res.StartBranch, "default": res.DefaultBranch, "repository": res.RepositoryURL} {
-		if _, err := git(repo, "config", "branch."+branch+".megoocolab-"+k, v); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Recall reads what Remember stored for branch.
-func Recall(repo, branch string) (Result, bool) {
-	get := func(k string) string {
-		v, _ := git(repo, "config", "--get", "branch."+branch+".megoocolab-"+k)
-		return v
-	}
-	start := get("start")
-	if start == "" {
-		return Result{}, false
-	}
-	return Result{StartBranch: start, DefaultBranch: get("default"), RepositoryURL: get("repository"), Report: true}, true
-}

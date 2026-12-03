@@ -187,25 +187,26 @@ func TestReplacedObjectsCannotHideAnEdit(t *testing.T) {
 	}
 }
 
-func TestStashRefAbsentIsNotAnErrorButFailuresAre(t *testing.T) {
+func TestOwnStashAbsentIsNotAnErrorButFailuresAre(t *testing.T) {
 	dir := repo(t)
-	if s, err := stashRef(dir); err != nil || s != "" {
+	own := ownBranch("", run(t, dir, "symbolic-ref", "HEAD"))
+	if s, err := ownStash(dir, own); err != nil || s != "" {
 		t.Fatalf("absent = %q, %v", s, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	run(t, dir, "stash")
-	if s, err := stashRef(dir); err != nil || s == "" {
+	if s, err := ownStash(dir, own); err != nil || s == "" {
 		t.Fatalf("present = %q, %v", s, err)
 	}
 	t.Setenv("GITSTATE_FAKE_GIT", "1")
 	restore := OverrideForTest(os.Args[0], 300*time.Millisecond)
 	defer restore()
-	if _, err := stashRef(dir); err == nil {
+	if _, err := ownStash(dir, own); err == nil {
 		t.Fatal("a timeout is not 'ref absent'")
 	}
-	if _, err := stashRef(filepath.Join(dir, "no-such-dir")); err == nil {
+	if _, err := ownStash(filepath.Join(dir, "no-such-dir"), own); err == nil {
 		t.Fatal("a failing git is not 'ref absent'")
 	}
 }

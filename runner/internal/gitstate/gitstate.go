@@ -261,8 +261,10 @@ func flaggedSet(out string) string {
 
 // Snapshot is a Read plus what Read alone cannot tell: the working state's
 // fingerprint, so that edits an earlier run left behind are not taken for this
-// run's, and the untracked-but-ignored files, the flagged files and the stash,
-// which a run can use to hide its changes from status.
+// run's, and the untracked-but-ignored files, the flagged files and the run's
+// own stash entries, which a run can use to hide its changes from status. The
+// stash stack is shared by every worktree, so only the entries made on this
+// task's branches count (see ownStash).
 type Snapshot struct {
 	State   protocol.GitState
 	working string
@@ -271,7 +273,8 @@ type Snapshot struct {
 	stash   string
 	// branchRef is the ref HEAD points at ("" when detached): a run can commit
 	// and then detach HEAD or switch branch. hidden hashes the git files that
-	// decide what status shows (see hiddenGitFiles).
+	// decide what status shows, the shared config without other branches'
+	// branch.<name>.* keys (see hiddenGitFiles).
 	branchRef string
 	hidden    string
 	// prefix and tips: the branches under refs/heads/<prefix> and their tips.
@@ -312,15 +315,16 @@ func CapturePrefixed(dir, prefix string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	stash, err := stashRef(dir)
-	if err != nil {
-		return Snapshot{}, err
-	}
 	ref, err := branchRef(dir)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	hidden, err := hiddenGitFiles(dir)
+	own := ownBranch(prefix, ref)
+	stash, err := ownStash(dir, own)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	hidden, err := hiddenGitFiles(dir, own)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -358,18 +362,46 @@ func CaptureAfter(dir string, before *Snapshot) (protocol.GitState, error) {
 	return st, err
 }
 
-// stashRef returns the commit refs/stash points at, or "" when there is no
-// stash. Only git's "no such ref" answer (exit status 1) counts as absent; a
-// timeout or any other failure is an error.
-func stashRef(dir string) (string, error) {
-	out, err := wgit(dir, "rev-parse", "--verify", "-q", "refs/stash")
-	if err == nil {
-		return strings.TrimSpace(out), nil
+// ownStash lists the stash entries made on one of this task's branches (see
+// ownBranch): the commit ids of the entries whose reflog subject is git's
+// "WIP on <name>: " or "On <name>: ", newest first. git 2.34 writes only the
+// part of the branch name after its last "/" there, and newer git may write the
+// full name, so an entry counts when <name> is one of this task's branches or
+// when a local branch with that last part is. The stash stack is shared
+// by every worktree of the repository, so another task's entries, or the
+// developer's, are left out. No stash is not an error; a timeout or any other
+// failure is.
+func ownStash(dir string, own func(string) bool) (string, error) {
+	out, err := wgit(dir, "stash", "list", "--format=%H %gs")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return "", err
 	}
-	if exitIsOne(err) {
-		return "", nil
+	refs, err := wgit(dir, "for-each-ref", "--format=%(refname)", "refs/heads/")
+	if err != nil {
+		return "", err
 	}
-	return "", err
+	owned := map[string]bool{} // last part of a branch name -> one of this task's branches has it
+	for _, l := range strings.Split(refs, "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "refs/heads/"); ok && own(name) {
+			owned[name[strings.LastIndex(name, "/")+1:]] = true
+		}
+	}
+	var ids []string
+	for _, l := range strings.Split(out, "\n") {
+		id, subject, ok := strings.Cut(strings.TrimSpace(l), " ")
+		if !ok {
+			continue
+		}
+		rest, ok := strings.CutPrefix(subject, "WIP on ")
+		if !ok {
+			rest, ok = strings.CutPrefix(subject, "On ")
+		}
+		// a branch name cannot hold ":"
+		if name, _, found := strings.Cut(rest, ":"); ok && found && (own(name) || owned[name]) {
+			ids = append(ids, id)
+		}
+	}
+	return strings.Join(ids, "\n"), nil
 }
 
 func exitIsOne(err error) bool {
@@ -380,7 +412,9 @@ func exitIsOne(err error) bool {
 // After is the state to report once a run ended. With a baseline, dirty means
 // the run changed something since before: the working state (an edit, or a
 // new, deleted or staged file), the set of ignored files, of skip-worktree or
-// assume-unchanged files, the stash, the branch HEAD is on, or the git config,
+// assume-unchanged files, the run's own stash entries (the stack is shared, so
+// other branches' entries aside), the branch HEAD is on, or the git config
+// (other branches' branch.<name>.* keys aside, which other tasks write),
 // attributes and exclude files. Edits that were already there, left by
 // an earlier run, do not count. With no baseline only after's own state is
 // known. Uncommitted is after's own state either way: what status shows.
