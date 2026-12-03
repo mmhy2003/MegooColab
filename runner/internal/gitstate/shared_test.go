@@ -2,6 +2,7 @@ package gitstate
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,6 +152,19 @@ func TestDroppingOwnStashIsDirty(t *testing.T) {
 	}
 }
 
+// stashCreate runs git stash create in dir and returns the commit id. Unlike
+// run, it reads only stdout: with core.autocrlf (the default on Windows) git
+// also prints an "LF will be replaced by CRLF" warning on stderr.
+func stashCreate(t *testing.T, dir string) string {
+	t.Helper()
+	cmd := exec.Command("git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "stash", "create")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git stash create: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // git 2.34 writes the last part of the branch name in a stash subject ("WIP on
 // MEG-5-a: "); a git that writes the full name ("WIP on megoo/MEG-5-a: ") must
 // count the same. git stash store sets the subject, so either form can be made.
@@ -161,13 +175,13 @@ func TestOwnStashWithTheFullBranchNameIsDirty(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeText(t, filepath.Join(b, "a.txt"), "b\n")
-	other := strings.TrimSpace(run(t, b, "stash", "create"))
+	other := stashCreate(t, b)
 	run(t, b, "stash", "store", "-m", "WIP on megoo/MEG-6-b: other", other)
 	if st, err := CaptureAfter(a, &before); err != nil || st.Dirty {
 		t.Fatalf("another task's full-name stash: %+v, %v", st, err)
 	}
 	writeText(t, filepath.Join(a, "a.txt"), "a2\n")
-	id := strings.TrimSpace(run(t, a, "stash", "create"))
+	id := stashCreate(t, a)
 	run(t, a, "checkout", "--", "a.txt") // only the stash entry differs, as after git stash
 	if st, err := CaptureAfter(a, &before); err != nil || st.Dirty {
 		t.Fatalf("before the entry is stored: %+v, %v", st, err)
