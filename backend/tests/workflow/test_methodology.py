@@ -333,3 +333,38 @@ def test_cron_text_teaches_panels():
     for phrase in ("panel?", "get_panel_guide()", "## A panel", "complete without it", "from the last panel",
                    "refused twice"):
         assert phrase in body, phrase
+
+
+DESIGN_SECTIONS = ("**Goal**", "**Terms**", "**Decisions**", "**Locked decisions**", "**Routine choices**",
+                   "**Verified facts**", "**Architecture**", "**Data and interfaces**",
+                   "**Error handling and edge cases**", "**Testing**", "**Risks**", "**Deferred**", "**Open threads**",
+                   "**Out of scope**")
+LOCKED_TESTS = ("hard to reverse", "surprising without context", "real trade-off")
+
+
+def test_brainstorm_text_rates_questions_and_shows_screens_after_their_questions():
+    """A brainstorm question names its level, rates its choices and names the recommendation's weakest axis; a
+    preview mockup comes after the questions that shape the screen, drawn by a subagent when there is one (MC-245)."""
+    body = (methodology.DEFAULTS_DIR / "brainstorm.md").read_text(encoding="utf-8")
+    for phrase in ("## How to ask a question", "**Skim**", "**Check**", "**Decide carefully**", "**Your call**",
+                   "My lean", "weakest axis", "UX", "correctness", "risk", "cost", "never build effort", "300",
+                   "don't invent a weakness", "**Terms.**", "Verified facts", "preview mockup", "**Visual question.**",
+                   "subagent", "never the HTML", "assumed", "Reopen, never override",
+                   "Never change an answered question on your own"):
+        assert phrase in body, phrase
+    assert "Show visuals when words are not enough" not in body
+    assert len(body) <= 15_000
+
+
+def test_design_texts_teach_the_design_template():
+    """Both design texts list the same sections, in order, and the three tests of a locked decision (MC-245)."""
+    keys = ("brainstorm",)  # step 2 adds "design_revision"
+    for key in keys:
+        body = (methodology.DEFAULTS_DIR / f"{key}.md").read_text(encoding="utf-8")
+        assert "## What a design contains" in body, key
+        section = body.split("## What a design contains", 1)[1].split("\n## ", 1)[0]
+        positions = [section.find(name) for name in DESIGN_SECTIONS]
+        assert -1 not in positions, (key, [n for n, p in zip(DESIGN_SECTIONS, positions) if p == -1])
+        assert positions == sorted(positions), key
+        for phrase in LOCKED_TESTS:
+            assert phrase in section, (key, phrase)

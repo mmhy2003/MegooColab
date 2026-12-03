@@ -36,6 +36,7 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "b20571982b08dfd817ef39072b2de6b88d80242bafce8f506147dc0bacef10a4",
         "c357f68b3c86e3e3a235d3ebd6a0e2fca21f055ff838da518671d1750491b7e1",
         "aca55f7d7c5300b6d2d08457e8b327072058ca0c82cfebb9bdcca2f0cb8cfb39",
+        "6584476b08f13fb038302ec7c3fe35f1e6727872f5a2c7043356d9953b104e07",
     ],
     "design_revision": [
         "7b6bfa9f3eb82fdf3e709413ceb6f029ae88e91372eaa0462e06e1d0872db8fe",
