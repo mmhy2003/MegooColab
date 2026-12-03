@@ -27,6 +27,15 @@ const token = "mgc_test"
 // TestMain lets the test binary double as a "silent" adapter: a process that
 // never speaks ACP and just sleeps, for the kill-on-cancel test.
 func TestMain(m *testing.M) {
+	if f := os.Getenv("JOBS_TEST_WAIT_FOR"); f != "" {
+		// a fake agent's "run" step that holds its run open until the test creates f
+		for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stat(f); err == nil {
+				os.Exit(0)
+			}
+		}
+		os.Exit(1)
+	}
 	if os.Getenv("JOBS_TEST_HANG") == "1" {
 		// the adapter that never answers: it says it is running (for a test to wait on), then hangs
 		if started := os.Getenv("JOBS_TEST_HANG_STARTED"); started != "" {

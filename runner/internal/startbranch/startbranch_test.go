@@ -3,10 +3,12 @@ package startbranch
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -260,16 +262,109 @@ func TestResolveOriginHeadFallbackIsFetched(t *testing.T) {
 	}
 }
 
-func TestRememberAndRecall(t *testing.T) {
-	_, clone, _ := world(t, "main")
-	if _, ok := Recall(clone, "megoo/MEG-1-x"); ok {
-		t.Fatal("recalled before remembering")
-	}
-	want := Result{StartBranch: "main", DefaultBranch: "develop", RepositoryURL: "https://example.com/x", Report: true}
-	if err := Remember(clone, "megoo/MEG-1-x", want); err != nil {
+var remembered = Result{StartBranch: "main", DefaultBranch: "develop", RepositoryURL: "https://example.com/x", Report: true}
+
+const rememberedBranch = "megoo/MEG-1-x"
+
+// storeFiles lists the *.json files of the start-branch store dir.
+func storeFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := Recall(clone, "megoo/MEG-1-x"); !ok || got != want {
+	return files
+}
+
+func setOldKeys(t *testing.T, repo, branch, start string) {
+	t.Helper()
+	runGit(t, repo, "config", "branch."+branch+".megoocolab-start", start)
+	runGit(t, repo, "config", "branch."+branch+".megoocolab-default", "develop")
+	runGit(t, repo, "config", "branch."+branch+".megoocolab-repository", "https://example.com/x")
+}
+
+func TestRememberAndRecallUseTheStore(t *testing.T) {
+	_, clone, _ := world(t, "main")
+	dir := filepath.Join(t.TempDir(), "branch-starts")
+	want, b := remembered, rememberedBranch
+	if _, ok := Recall(dir, clone, b); ok {
+		t.Fatal("recalled before remembering")
+	}
+	cfg := filepath.Join(clone, ".git", "config")
+	before, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Remember(dir, clone, b, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Recall(dir, clone, b); !ok || got != want {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	if after, err := os.ReadFile(cfg); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("the repository's config changed (%v):\n%s", err, after)
+	}
+	files := storeFiles(t, dir)
+	if len(files) != 1 {
+		t.Fatalf("store files: %v", files)
+	}
+	raw, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e map[string]string
+	if err := json.Unmarshal(raw, &e); err != nil || e["branch"] != b || e["repo"] == "" {
+		t.Fatalf("entry %s (%v)", raw, err)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(files[0]); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("mode: %v, %v", fi.Mode(), err)
+		}
+	}
+}
+
+func TestRecallFallsBackToTheOldConfigKeys(t *testing.T) {
+	_, clone, _ := world(t, "main")
+	dir := filepath.Join(t.TempDir(), "branch-starts")
+	b := rememberedBranch
+	setOldKeys(t, clone, b, "main")
+	if got, ok := Recall(dir, clone, b); !ok || got != remembered {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	if got, ok := Recall(dir, clone, "megoo/MEG-2-y"); ok {
+		t.Fatalf("recalled %+v for a branch with no entry", got)
+	}
+}
+
+func TestRecallFromAWorktreeOfTheClone(t *testing.T) {
+	_, clone, _ := world(t, "main")
+	dir := filepath.Join(t.TempDir(), "branch-starts")
+	if err := Remember(dir, clone, rememberedBranch, remembered); err != nil {
+		t.Fatal(err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	runGit(t, clone, "worktree", "add", "-q", "-b", "other", wt)
+	if got, ok := Recall(dir, wt, rememberedBranch); !ok || got != remembered {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestDamagedStoreFileFallsBack(t *testing.T) {
+	_, clone, _ := world(t, "main")
+	dir := filepath.Join(t.TempDir(), "branch-starts")
+	b := rememberedBranch
+	if err := Remember(dir, clone, b, remembered); err != nil {
+		t.Fatal(err)
+	}
+	files := storeFiles(t, dir)
+	if len(files) != 1 {
+		t.Fatalf("store files: %v", files)
+	}
+	if err := os.WriteFile(files[0], []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	setOldKeys(t, clone, b, "legacy")
+	if got, ok := Recall(dir, clone, b); !ok || got.StartBranch != "legacy" {
 		t.Fatalf("got %+v, %v", got, ok)
 	}
 }

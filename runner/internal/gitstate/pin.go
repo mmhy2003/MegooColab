@@ -1,6 +1,7 @@
 package gitstate
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -161,24 +162,85 @@ func branchRef(dir string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// hiddenGitFiles hashes the files in the git dirs that decide what status
-// shows, or run code while it does: the shared config and attributes, the
+// ownBranch is the rule for "this task's branches", which the config and the
+// stash checks share: a branch whose name starts with prefix (the snapshot's
+// "megoo/<KEY>-"), or the branch HEAD is on (headRef, "refs/heads/<name>",
+// "" when detached).
+func ownBranch(prefix, headRef string) func(name string) bool {
+	return func(name string) bool {
+		return (prefix != "" && strings.HasPrefix(name, prefix)) || (headRef != "" && headRef == "refs/heads/"+name)
+	}
+}
+
+// branchKeyName returns <name> of a branch.<name>.<variable> key: the text
+// between "branch." and the last dot.
+func branchKeyName(key string) (string, bool) {
+	rest, ok := strings.CutPrefix(key, "branch.")
+	i := strings.LastIndex(rest, ".")
+	if !ok || i <= 0 {
+		return "", false
+	}
+	return rest[:i], true
+}
+
+// sharedConfig is the shared config as `config --file -z --list` reads it
+// (includes are not followed, so include.path is a plain key), without the
+// branch.<name>.* keys of branches that are not this task's: another task
+// setting up its branch writes those. The entries stay in file order, since a
+// later value of a key wins, and each is written with its length.
+func sharedConfig(common string, own func(string) bool) ([]byte, error) {
+	path := filepath.Join(common, "config")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return []byte("<absent>"), nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := git(common, "config", "--file", path, "-z", "--list")
+	if err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	for _, ent := range strings.Split(out, "\x00") {
+		if ent == "" {
+			continue
+		}
+		key, _, _ := strings.Cut(ent, "\n")
+		if name, ok := branchKeyName(key); ok && !own(name) {
+			continue
+		}
+		fmt.Fprintf(&b, "%d:%s", len(ent), ent)
+	}
+	return b.Bytes(), nil
+}
+
+// hiddenGitFiles hashes what in the git dirs decides what status shows, or
+// runs code while it does: the shared config, the shared attributes, the
 // worktree's own config, and the exclude file without the runner's own line.
-// All are read through the pinned dirs. A run that changes any of them is
-// dirty: a clean filter plus an attribute hides a same-size edit.
-func hiddenGitFiles(dir string) (string, error) {
+// All are read through the pinned dirs. The shared config is compared as its
+// keys and values in file order (see sharedConfig), without the
+// branch.<name>.* keys of branches that are not this task's (own): every
+// worktree of the repository shares that file, and another task setting up its
+// branch writes there. A run that changes anything else in them is dirty: a
+// clean filter plus an attribute hides a same-size edit.
+func hiddenGitFiles(dir string, own func(string) bool) (string, error) {
 	p, err := pinFor(dir)
 	if err != nil {
 		return "", err
 	}
 	h := sha256.New()
+	sharedPath := filepath.Join(p.common, "config")
 	for _, f := range []string{
-		filepath.Join(p.common, "config"),
+		sharedPath,
 		filepath.Join(p.common, "info", "attributes"),
 		filepath.Join(p.gitdir, "config.worktree"),
 		filepath.Join(p.common, "info", "exclude"),
 	} {
-		b, err := os.ReadFile(f)
+		var b []byte
+		if f == sharedPath {
+			b, err = sharedConfig(p.common, own)
+		} else {
+			b, err = os.ReadFile(f)
+		}
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 			b = []byte("<absent>")
