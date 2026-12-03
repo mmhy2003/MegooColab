@@ -358,7 +358,7 @@ def test_brainstorm_text_rates_questions_and_shows_screens_after_their_questions
 
 def test_design_texts_teach_the_design_template():
     """Both design texts list the same sections, in order, and the three tests of a locked decision (MC-245)."""
-    keys = ("brainstorm",)  # step 2 adds "design_revision"
+    keys = ("brainstorm", "design_revision")
     for key in keys:
         body = (methodology.DEFAULTS_DIR / f"{key}.md").read_text(encoding="utf-8")
         assert "## What a design contains" in body, key
@@ -368,3 +368,16 @@ def test_design_texts_teach_the_design_template():
         assert positions == sorted(positions), key
         for phrase in LOCKED_TESTS:
             assert phrase in section, (key, phrase)
+
+
+def test_design_revision_text_keeps_the_brainstorm_rules():
+    """A revision, which may run in a fresh session, asks and draws as the brainstorm does, keeps an older design's
+    sections, and passes its follow-up tasks again (MC-245)."""
+    body = (methodology.DEFAULTS_DIR / "design_revision.md").read_text(encoding="utf-8")
+    for phrase in ("**Skim**", "**Check**", "**Decide carefully**", "**Your call**", "My lean", "weakest axis", "300",
+                   "never build effort", "don't invent a", "preview mockup", "visual question", "subagent",
+                   "never the HTML", "assumed", "reopens it", "is not restructured",
+                   "`submit_design(key, markdown, follow_ups?)` with the **complete**"):
+        assert phrase in body, phrase
+    assert "Call `submit_design(key, markdown)`" not in body
+    assert len(body) <= 8_500

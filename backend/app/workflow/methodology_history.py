@@ -43,6 +43,7 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "d9808506b33c95dc9e61e879db98128db3d589ef06013de90f0f883ab6fcb663",
         "2033bae5b41b87aadfaf76d652bcbd0bddb722cc8555466db989fb3e9874ff0a",
         "a26bb58df0188a698dbf96042442db4497782280ac8ee33aae99b65821631959",
+        "593cb065fb195eae6b7f504d1c9bc9a192d9c27ce9646bc5ae5c925f2ed4c077",
     ],
     "plan": [
         "ee12eca000a1c412b2ff2d7d411acc22ee451d33151daa9fadd1a3a96b1ead8a",
