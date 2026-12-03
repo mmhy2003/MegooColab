@@ -36,12 +36,14 @@ DEFAULT_HISTORY: dict[str, list[str]] = {
         "b20571982b08dfd817ef39072b2de6b88d80242bafce8f506147dc0bacef10a4",
         "c357f68b3c86e3e3a235d3ebd6a0e2fca21f055ff838da518671d1750491b7e1",
         "aca55f7d7c5300b6d2d08457e8b327072058ca0c82cfebb9bdcca2f0cb8cfb39",
+        "6584476b08f13fb038302ec7c3fe35f1e6727872f5a2c7043356d9953b104e07",
     ],
     "design_revision": [
         "7b6bfa9f3eb82fdf3e709413ceb6f029ae88e91372eaa0462e06e1d0872db8fe",
         "d9808506b33c95dc9e61e879db98128db3d589ef06013de90f0f883ab6fcb663",
         "2033bae5b41b87aadfaf76d652bcbd0bddb722cc8555466db989fb3e9874ff0a",
         "a26bb58df0188a698dbf96042442db4497782280ac8ee33aae99b65821631959",
+        "593cb065fb195eae6b7f504d1c9bc9a192d9c27ce9646bc5ae5c925f2ed4c077",
     ],
     "plan": [
         "ee12eca000a1c412b2ff2d7d411acc22ee451d33151daa9fadd1a3a96b1ead8a",
