@@ -1,6 +1,7 @@
 package gitstate
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -96,5 +97,55 @@ func TestSwappedValuesOfOneKeyAreDirty(t *testing.T) {
 	run(t, a, "config", "--add", "x.y", "1")
 	if st, _ := CaptureAfter(a, &before); !st.Dirty {
 		t.Fatalf("swapping the values of x.y was not noticed: %+v", st)
+	}
+}
+
+func writeText(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnotherWorktreesStashIsNotDirty(t *testing.T) {
+	main, a, b := pair(t)
+	before, err := CapturePrefixed(a, prefixA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, filepath.Join(b, "a.txt"), "b\n")
+	run(t, b, "stash")
+	writeText(t, filepath.Join(main, "a.txt"), "m\n") // the developer's stash on another branch
+	run(t, main, "stash")
+	st, err := CaptureAfter(a, &before)
+	if err != nil || st.Dirty {
+		t.Fatalf("after other worktrees stashed: %+v, %v", st, err)
+	}
+}
+
+func TestOwnStashIsDirty(t *testing.T) {
+	_, a, _ := pair(t)
+	before, err := CapturePrefixed(a, prefixA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, filepath.Join(a, "a.txt"), "a2\n")
+	run(t, a, "stash")
+	if st, _ := CaptureAfter(a, &before); !st.Dirty {
+		t.Fatalf("the run's own stash was not noticed: %+v", st)
+	}
+}
+
+func TestDroppingOwnStashIsDirty(t *testing.T) {
+	_, a, _ := pair(t)
+	writeText(t, filepath.Join(a, "a.txt"), "a2\n")
+	run(t, a, "stash")
+	before, err := CapturePrefixed(a, prefixA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, a, "stash", "drop")
+	if st, _ := CaptureAfter(a, &before); !st.Dirty {
+		t.Fatalf("dropping the run's own stash was not noticed: %+v", st)
 	}
 }
