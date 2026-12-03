@@ -271,7 +271,8 @@ type Snapshot struct {
 	stash   string
 	// branchRef is the ref HEAD points at ("" when detached): a run can commit
 	// and then detach HEAD or switch branch. hidden hashes the git files that
-	// decide what status shows (see hiddenGitFiles).
+	// decide what status shows, the shared config without other branches'
+	// branch.<name>.* keys (see hiddenGitFiles).
 	branchRef string
 	hidden    string
 	// prefix and tips: the branches under refs/heads/<prefix> and their tips.
@@ -312,15 +313,16 @@ func CapturePrefixed(dir, prefix string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	stash, err := stashRef(dir)
-	if err != nil {
-		return Snapshot{}, err
-	}
 	ref, err := branchRef(dir)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	hidden, err := hiddenGitFiles(dir)
+	own := ownBranch(prefix, ref)
+	stash, err := stashRef(dir)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	hidden, err := hiddenGitFiles(dir, own)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -380,7 +382,8 @@ func exitIsOne(err error) bool {
 // After is the state to report once a run ended. With a baseline, dirty means
 // the run changed something since before: the working state (an edit, or a
 // new, deleted or staged file), the set of ignored files, of skip-worktree or
-// assume-unchanged files, the stash, the branch HEAD is on, or the git config,
+// assume-unchanged files, the stash, the branch HEAD is on, or the git config
+// (other branches' branch.<name>.* keys aside, which other tasks write),
 // attributes and exclude files. Edits that were already there, left by
 // an earlier run, do not count. With no baseline only after's own state is
 // known. Uncommitted is after's own state either way: what status shows.
