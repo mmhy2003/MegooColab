@@ -83,12 +83,45 @@ describe("QuestionCard", () => {
     expect(screen.getByRole("link", { name: "x" })).toHaveAttribute("href", "https://evil.example/p.png");
   });
 
-  it("sends the choice id as soon as one of its own choice buttons is clicked", async () => {
+  it("a choice click only selects it; nothing is sent", async () => {
+    const { answers } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Postgres/ })).toHaveAttribute("aria-pressed", "false");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
+  });
+
+  it("Send answer sends the selected choice", async () => {
     const { answers, sentBody } = setup();
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0][0]).toBe("/api/tasks/PAY-1/questions/q1/answer");
     expect(sentBody()).toEqual({ choice: "sqlite" });
+  });
+
+  it("changing the selection before Send sends the last one", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Postgres/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ choice: "pg" });
+  });
+
+  it("Send answer is disabled while nothing is selected", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeDisabled();
+  });
+
+  it("clicking the selected choice again keeps it selected", () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    expect(screen.getByRole("button", { name: /SQLite/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Send answer" })).toBeEnabled();
   });
 
   it("sends free text on Other, with a counter and a 4,000 character limit", async () => {
@@ -120,6 +153,7 @@ describe("QuestionCard", () => {
   it("says someone already answered on a 409", async () => {
     setup({}, true, new Response(JSON.stringify({ detail: "already_decided" }), { status: 409 }));
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone already answered.");
   });
 
@@ -211,7 +245,53 @@ describe("QuestionCard", () => {
     const onAnswered = vi.fn();
     setup({}, true, new Response(JSON.stringify({ detail: "already_decided" }), { status: 409 }), { onAnswered });
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     await waitFor(() => expect(onAnswered).toHaveBeenCalled());
+  });
+
+  it("Ctrl+Enter and ⌘+Enter send the selected choice, also when another choice has the focus", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    const pg = screen.getByRole("button", { name: /Postgres/ });
+    pg.focus();
+    // false: the default (clicking the focused button) is prevented
+    expect(fireEvent.keyDown(pg, { key: "Enter", ctrlKey: true })).toBe(false);
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ choice: "sqlite" });
+    expect(pg).toHaveAttribute("aria-pressed", "false");
+    cleanup();
+    const meta = setup();
+    fireEvent.click(screen.getByRole("button", { name: /Postgres/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(meta.answers()).toHaveLength(1));
+    expect(meta.sentBody()).toEqual({ choice: "pg" });
+  });
+
+  it("Ctrl+Enter sends nothing with nothing selected, or with Other selected but empty", async () => {
+    const { answers } = setup();
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Enter", ctrlKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
+  });
+
+  it("Ctrl+Enter in the own-words box sends the typed text", async () => {
+    const { answers, sentBody } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Other" }));
+    const box = screen.getByLabelText("Your answer");
+    fireEvent.change(box, { target: { value: " MySQL " } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ text: "MySQL" });
+  });
+
+  it("plain Enter on a choice does not send", async () => {
+    const { answers } = setup();
+    fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
+    fireEvent.keyDown(screen.getByRole("button", { name: /SQLite/ }), { key: "Enter" });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
   });
 });
 
@@ -301,6 +381,18 @@ describe("QuestionCard with a form", () => {
     setup(formQuestion, false);
     expect(await screen.findByLabelText("Release name")).toBeDisabled();
     expect(screen.getByText("Waiting on the agent's owner, a project manager or an admin to answer.")).toBeInTheDocument();
+  });
+
+  it("Ctrl+Enter on a form question sends nothing", async () => {
+    const { answers } = setup(formQuestion);
+    await userEvent.type(await screen.findByLabelText("Release name"), "v1");
+    await waitFor(() => expect(send()).toBeEnabled());
+    fireEvent.keyDown(screen.getByLabelText("Release name"), { key: "Enter", ctrlKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Answer in your own words instead" }));
+    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "Call it v1" } });
+    fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Enter", ctrlKey: true });
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(answers()).toHaveLength(0);
   });
 });
 
