@@ -43,6 +43,7 @@ from app.memory.search import search_conclusions
 from app.notifications import service as notifications
 from app.notifications.models import Kind
 from app.projects.models import Project, ProjectStatus, ProjectTeam
+from app.runner import worktrees
 from app.tasks.models import Task
 from app.tasks.service import get_task_for
 from app.teams.models import TeamMember
@@ -342,6 +343,7 @@ async def withdraw(db: AsyncSession, user: User, q: Question) -> Question:
     if q.status not in OPEN_STATUSES:
         raise HTTPException(status.HTTP_409_CONFLICT, "not_open")
     q.status = QuestionStatus.withdrawn
+    await worktrees.released(db, question_ids=[q.id])
     if q.wait and q.from_task_id is not None:
         from app.a2a import waits  # local: waits imports the engine
 
@@ -510,6 +512,7 @@ async def on_answered(db: AsyncSession, q: Question) -> None:
         waits.wake_after_commit(db)  # after commit: the engine locks the task before any question
     await audit.record(db, "a2a.question.answered", actor_id=q.answered_by_user_id, target_type="question",
                        target_id=q.id, data={"source": q.answer_source})
+    await worktrees.released(db, question_ids=[q.id])
     await notify(db, q)
 
 

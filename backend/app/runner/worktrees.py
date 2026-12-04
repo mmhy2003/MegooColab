@@ -13,6 +13,7 @@ from app.a2a.models import Question, QuestionStatus
 from app.agent_runs.models import ACTIVE_STATUSES, AgentRun
 from app.agents.models import Agent, AgentBinding
 from app.auth.models import User
+from app.core.events import Event, publish
 from app.git.models import TaskPullRequest
 from app.projects.models import BoardColumn, ColumnCategory, Project
 from app.tasks.models import Task
@@ -140,3 +141,22 @@ async def _deleted(db: AsyncSession, answer: WorktreeAnswer, agent_id: uuid.UUID
     ))
     if known:
         answer.state, answer.reason = "released", "deleted"
+
+
+async def released(db: AsyncSession, *, task_ids=(), question_ids=()) -> None:
+    """One `worktrees.released` event per owner of an agent with a run on these tasks or questions (lists or selects
+    of ids). Inside the caller's transaction, so it is delivered only if that commits; call it before a delete."""
+    where = [AgentRun.task_id.in_(task_ids)] if _given(task_ids) else []
+    where += [AgentRun.question_id.in_(question_ids)] if _given(question_ids) else []
+    if not where:
+        return
+    owners = await db.scalars(
+        select(Agent.owner_id).distinct().join(AgentRun, AgentRun.agent_id == Agent.id).where(or_(*where))
+    )
+    for owner in owners.all():
+        await publish(db, Event(type=WORKTREES_RELEASED, user_id=owner))
+
+
+def _given(ids) -> bool:
+    """A select always counts; a list or tuple only when it isn't empty."""
+    return not isinstance(ids, list | tuple) or len(ids) > 0

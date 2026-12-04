@@ -27,6 +27,7 @@ from app.git import providers
 from app.git.models import PR_BACK_MERGE, PR_MAIN, GitConnection, TaskPullRequest
 from app.jobs import queue
 from app.projects.models import ProjectRepository
+from app.runner import worktrees
 from app.tasks.models import Task, TaskEvent
 
 POLL_SECONDS = 120
@@ -157,6 +158,7 @@ async def apply_status(
     row = await _lock_row(db, task_id, kind)
     if row is None or (url is not None and row.url != url):
         return
+    old = row.state
     changed = (row.state, row.checks, row.review) != (status.state, status.checks, status.review)
     row.state, row.checks, row.review = status.state, status.checks, status.review
     row.merged_at, row.head_sha = status.merged_at, status.head_sha
@@ -171,6 +173,8 @@ async def apply_status(
     await _record_checks(db, task, row, status)
     if not changed:
         return
+    if status.state in ("merged", "closed") and old != status.state:
+        await worktrees.released(db, task_ids=[task_id])
     await engine.record_workflow_event(db, task, None, "pr.status",
                                        {"state": status.state, "checks": status.checks, "review": status.review})
     if wf is not None:
