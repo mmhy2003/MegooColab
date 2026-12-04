@@ -266,7 +266,8 @@ func lockPath(ctx context.Context, path string) (unlock func(), err error) {
 }
 
 // worktreeEntry reports whether path is a registered worktree of repo and, if
-// it is locked, the lock reason, from `git worktree list --porcelain`.
+// it is locked, the lock reason, from `git worktree list --porcelain`. A lock
+// with no reason reads as "locked".
 func worktreeEntry(repo, path string) (registered bool, lock string, err error) {
 	out, err := git(repo, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -280,7 +281,10 @@ func worktreeEntry(repo, path string) (registered bool, lock string, err error) 
 			continue
 		}
 		for _, l := range lines[1:] {
-			if reason, ok := strings.CutPrefix(strings.TrimSpace(l), "locked "); ok {
+			if l = strings.TrimSpace(l); l == "locked" {
+				return true, l, nil
+			}
+			if reason, ok := strings.CutPrefix(l, "locked "); ok {
 				return true, reason, nil
 			}
 		}
