@@ -20,6 +20,7 @@ import (
 	"github.com/mmhy2003/megoocolab/runner/internal/protocol"
 	"github.com/mmhy2003/megoocolab/runner/internal/testserver"
 	"github.com/mmhy2003/megoocolab/runner/internal/testutil"
+	"github.com/mmhy2003/megoocolab/runner/internal/worktree"
 )
 
 const token = "mgc_test"
@@ -1174,4 +1175,92 @@ func TestRunFailsWithStartBranchMissing(t *testing.T) {
 	if _, err := os.Stat(e.worktree("MEG-3")); err == nil {
 		t.Error("a worktree was left behind")
 	}
+}
+
+// MC-255: a task run holds its worktree's use lock for its whole length, so a pass never removes a worktree a run
+// is using, and letting go sets the last run.
+func TestRunHoldsWorktreeUseLock(t *testing.T) {
+	release := filepath.Join(t.TempDir(), "release")
+	t.Setenv("JOBS_TEST_WAIT_FOR", release)
+	e := newEnvWithCache(t, `[{"plan":[["working","in_progress"]]},{"run":{"args":[`+jsonStr(os.Args[0])+`]}},{"say":"ok"}]`,
+		1, t.TempDir())
+	path := e.worktree("MEG-1")
+	start := time.Now()
+	e.startRun("run-1", "MEG-1", "workspace")
+	e.waitUpdate("run-1") // the agent is in its turn
+	if u, err := worktree.TryUse(path, time.Now()); !errors.Is(err, worktree.ErrInUse) {
+		if u != nil {
+			u.Release(false)
+		}
+		t.Fatalf("TryUse during the run = %v, want ErrInUse", err)
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rf := e.finished("run-1"); rf.Outcome != "completed" {
+		t.Fatalf("finished = %+v", rf)
+	}
+	u, err := worktree.TryUse(path, time.Now())
+	if err != nil {
+		t.Fatalf("TryUse after the run: %v", err)
+	}
+	u.Release(false)
+	if last := worktree.LastRun(path); last.Before(start) {
+		t.Fatalf("LastRun = %v, before the run's start %v", last, start)
+	}
+}
+
+// MC-255: a removal stopped part-way (its lock file still says removing) is finished by the next run, which then
+// gets a fresh worktree.
+func TestRunFinishesAnInterruptedRemoval(t *testing.T) {
+	e := newEnvWithCache(t, `[{"say":"ok"}]`, 1, t.TempDir())
+	path := e.worktree("MEG-1")
+	u, err := worktree.TryUse(path, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.MarkRemoving(e.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(path, "left.txt"), []byte("half removed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	u.Release(false)
+
+	e.startRun("run-1", "MEG-1", "workspace")
+	if rf := e.finished("run-1"); rf.Outcome != "completed" {
+		t.Fatalf("finished = %+v", rf)
+	}
+	if r := e.readReport(); r.Cwd != path {
+		t.Fatalf("cwd = %q, want %q", r.Cwd, path)
+	}
+	if _, err := os.Stat(filepath.Join(path, "left.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the half-removed folder's file is still there: %v", err)
+	}
+	if repo, ok := worktree.RemovingMark(path); ok {
+		t.Fatalf("the lock file still says removing %q", repo)
+	}
+}
+
+// MC-255: draft and cron folders are not worktrees a pass removes, so their runs take no use lock.
+func TestDraftAndCronRunsTakeNoUseLock(t *testing.T) {
+	e := newEnvWithCache(t, `[{"say":"ok"}]`, 1, t.TempDir())
+	branch, _, _ := e.withOrigin(t)
+	e.startDraftRun("run-d", "MEG")
+	if rf := e.finished("run-d"); rf.Outcome != "completed" {
+		t.Fatalf("draft finished = %+v", rf)
+	}
+	e.startCronRun("run-c", branch)
+	if rf := e.finished("run-c"); rf.Outcome != "completed" {
+		t.Fatalf("cron finished = %+v", rf)
+	}
+	_ = filepath.WalkDir(filepath.Join(e.cache, "worktrees"), func(p string, d os.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, ".lock") {
+			t.Errorf("a use lock was taken: %s", p)
+		}
+		return nil
+	})
 }

@@ -53,6 +53,24 @@ type Server struct {
 	headers  []string
 	rejectAs int
 	images   map[string][]byte
+
+	worktrees      func(items []map[string]string) []map[string]any
+	worktreeChecks int
+}
+
+// SetWorktrees answers POST /api/runner/worktrees/check with {"worktrees": fn(items)}.
+// With fn nil (the default) the path answers 404; a wrong bearer token gets 401.
+func (s *Server) SetWorktrees(fn func(items []map[string]string) []map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.worktrees = fn
+}
+
+// WorktreeChecks is how many requests reached /api/runner/worktrees/check.
+func (s *Server) WorktreeChecks() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.worktreeChecks
 }
 
 // SetImage serves data at /api/runner/images/{id} to the server's token, as the backend serves a run's images.
@@ -196,6 +214,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 		return
 	}
+	if r.URL.Path == "/api/runner/worktrees/check" {
+		s.handleWorktrees(w, r)
+		return
+	}
 	if r.URL.Path != "/api/runner/ws" {
 		http.NotFound(w, r)
 		return
@@ -252,4 +274,28 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 				[]byte(`{"type":"welcome","user_id":"00000000-0000-0000-0000-000000000001","agents":[]}`))
 		}
 	}
+}
+
+func (s *Server) handleWorktrees(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.worktreeChecks++
+	fn := s.worktrees
+	s.mu.Unlock()
+	if r.Header.Get("Authorization") != "Bearer "+s.token {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if fn == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var req struct {
+		Worktrees []map[string]string `json:"worktrees"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"worktrees": fn(req.Worktrees)})
 }

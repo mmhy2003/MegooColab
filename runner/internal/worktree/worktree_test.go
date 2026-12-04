@@ -167,6 +167,15 @@ func TestMain(m *testing.M) {
 		time.Sleep(time.Minute)
 		os.Exit(0)
 	}
+	// It is also another process holding a worktree's use lock until it is killed.
+	if p := os.Getenv("WORKTREE_HOLD_USE"); p != "" {
+		if _, err := TryUse(p, time.Now()); err != nil {
+			os.Exit(2)
+		}
+		_ = os.WriteFile(os.Getenv("WORKTREE_HOLD_READY"), []byte("x"), 0o644)
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 

@@ -23,6 +23,7 @@ from app.workflow import context
 from app.workflow.models import RunRole
 from tests.a2a.test_ask import _ask, _world
 from tests.factories import login, make_user
+from tests.runner.test_worktrees_released import spy_released
 
 CITE = [{"path": "app/sign.py", "start_line": 3, "end_line": 9}]
 
@@ -133,6 +134,22 @@ async def test_human_answer_cancels_active_run_and_wins_race(client_factory, db)
     await a.post(f"/api/questions/{w['id']}/withdraw")
     r = await b.post(f"/api/questions/{w['id']}/answer", json={"answer_md": "late"})
     assert r.status_code == 409 and r.json()["detail"] == "not_open"
+
+
+async def test_human_answer_and_withdraw_publish_worktrees_released(client_factory, db, monkeypatch):
+    _asker, target_member, _outsider, a, b, _c = await _world(client_factory, db)
+    q = (await _ask(a)).json()["question"]
+    await _routed(db, target_member, uuid.UUID(q["id"]))
+    seen = spy_released(monkeypatch)
+    r = await b.post(f"/api/questions/{q['id']}/answer", json={"answer_md": "Signed in app/sign.py"})
+    assert r.status_code == 200, r.text
+    assert [e.user_id for e in seen] == [target_member.id]  # the answering run's owner
+    seen.clear()
+    w = (await _ask(a)).json()["question"]
+    await _routed(db, target_member, uuid.UUID(w["id"]))
+    r = await a.post(f"/api/questions/{w['id']}/withdraw")
+    assert r.status_code == 200, r.text
+    assert [e.user_id for e in seen] == [target_member.id]
 
 
 async def test_answer_filed_in_qa_folder_with_sources_and_author(client_factory, db):

@@ -81,6 +81,7 @@ from app.updates.router import router as updates_router
 from app.telegram.router import router as telegram_router
 from app.images.router import router as images_router
 from app.images.runner_router import router as runner_images_router
+from app.runner.worktrees_router import router as runner_worktrees_router
 from app.workflow.methodology import seed_defaults
 from app.workflow.router import router as workflow_router
 from app.chats.router import router as chats_router
@@ -242,6 +243,7 @@ def create_app() -> FastAPI:
         telegram_router,
         images_router,
         runner_images_router,
+        runner_worktrees_router,
     ):
         app.include_router(router)
     # added last, as a plain route: no other /api path can be shadowed, and no trailing-slash redirect

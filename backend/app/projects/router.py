@@ -46,6 +46,7 @@ from app.projects.schemas import (
     WebhookSecretOut,
     WorkflowCountOut,
 )
+from app.runner import worktrees
 from app.tasks import uploads
 from app.tasks.branches import valid_branch_name
 from app.tasks.models import Task
@@ -175,6 +176,7 @@ async def delete_project(ref: str, user: AuthedUser, db: DbSession) -> None:
     task_ids = select(Task.id).where(Task.project_id == project.id)
     # answering runs too: questions to an archived project carry on until it is deleted
     question_ids = select(Question.id).where(Question.target_project_id == project.id)
+    await worktrees.released(db, task_ids=task_ids, question_ids=question_ids)  # before the runs go
     await stop_runs_before_delete(db, task_ids, question_ids)
     uploads.remove_after_commit(db, (await db.execute(task_ids)).scalars().all())
     # the webhooks its repositories had on their hosts go too (best-effort), or they would post here for nothing

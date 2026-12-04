@@ -4117,6 +4117,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runner/worktrees/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Worktrees
+         * @description One answer per worktree, in the request's order: needed, released (why and when) or unknown.
+         */
+        post: operations["check_worktrees_api_runner_worktrees_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4850,6 +4870,16 @@ export interface components {
             what: string;
             /** Keep Open */
             keep_open: boolean;
+        };
+        /** CheckIn */
+        CheckIn: {
+            /** Worktrees */
+            worktrees: components["schemas"]["WorktreeItem"][];
+        };
+        /** CheckOut */
+        CheckOut: {
+            /** Worktrees */
+            worktrees: components["schemas"]["WorktreeAnswer"][];
         };
         /** Citation */
         Citation: {
@@ -9171,6 +9201,31 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "running" | "in_review" | "done";
+        };
+        /** WorktreeAnswer */
+        WorktreeAnswer: {
+            /** Agent Id */
+            agent_id: string;
+            /** Key */
+            key: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "needed" | "released" | "unknown";
+            /** Reason */
+            reason?: ("done" | "pr_merged" | "pr_closed" | "deleted" | "answered" | "withdrawn") | null;
+            /** Released At */
+            released_at?: string | null;
+            /** Merged Heads */
+            merged_heads?: string[] | null;
+        };
+        /** WorktreeItem */
+        WorktreeItem: {
+            /** Agent Id */
+            agent_id: string;
+            /** Key */
+            key: string;
         };
         /** AnswerIn */
         app__a2a__schemas__AnswerIn: {
@@ -18228,6 +18283,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_worktrees_api_runner_worktrees_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOut"];
                 };
             };
             /** @description Validation Error */

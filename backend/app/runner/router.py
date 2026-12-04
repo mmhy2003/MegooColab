@@ -50,9 +50,11 @@ from app.runner.protocol import (
     Welcome,
     WelcomeAgent,
     WelcomeBinding,
+    WorktreesCheck,
     runner_message,
 )
-from app.runner.registry import RESUME_CAPABILITY, RunnerClosed, RunnerConn, registry
+from app.runner.registry import RESUME_CAPABILITY, WORKTREES_CAPABILITY, RunnerClosed, RunnerConn, registry
+from app.runner.worktrees import WORKTREES_RELEASED
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -429,6 +431,11 @@ async def _serve(conn: RunnerConn, queue: asyncio.Queue[Event], raw: str | None,
                             return  # the runner is gone; the caller cleans up
                         if changed:
                             await _dispatch(conn.user_id)  # a raised runs-at-once limit starts waiting work
+                    elif ev.type == WORKTREES_RELEASED and WORKTREES_CAPABILITY in conn.capabilities:
+                        try:
+                            await conn.send(WorktreesCheck())
+                        except RunnerClosed:
+                            return  # the runner is gone; the caller cleans up
             if time.monotonic() - conn.last_seen >= IDLE_TIMEOUT_SECONDS:
                 await conn.close(CLOSE_IDLE)
                 return

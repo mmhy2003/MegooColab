@@ -26,7 +26,8 @@ func newLoginCmd() *cobra.Command {
 			if err := verifyLogin(client, base, token); err != nil {
 				return err
 			}
-			if err := config.Save(config.Config{URL: base, Token: token}); err != nil {
+			prev, _ := config.Load() // keep the settings that are not the login
+			if err := config.Save(config.Config{URL: base, Token: token, WorktreeRetentionDays: prev.WorktreeRetentionDays}); err != nil {
 				return err
 			}
 			p, _ := config.Path()

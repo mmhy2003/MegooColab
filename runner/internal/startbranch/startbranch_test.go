@@ -368,3 +368,20 @@ func TestDamagedStoreFileFallsBack(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, ok)
 	}
 }
+
+func TestForgetRemovesTheRecord(t *testing.T) {
+	_, clone, _ := world(t, "main")
+	dir := filepath.Join(t.TempDir(), "branch-starts")
+	if err := Remember(dir, clone, rememberedBranch, remembered); err != nil {
+		t.Fatal(err)
+	}
+	if err := Forget(dir, clone, rememberedBranch); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := Recall(dir, clone, rememberedBranch); ok {
+		t.Fatalf("recalled after Forget: %+v", got)
+	}
+	if err := Forget(dir, clone, rememberedBranch); err != nil {
+		t.Fatalf("Forget of a missing record: %v", err)
+	}
+}

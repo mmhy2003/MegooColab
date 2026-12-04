@@ -40,6 +40,7 @@ func TestWireFieldNames(t *testing.T) {
 		{"run secret", RunSecret{}, []string{"name", "value"}},
 		{"run cron", RunCron{}, []string{"branch", "id"}},
 		{"config_changed", ConfigChanged{Type: TypeConfigChanged}, []string{"type"}},
+		{"worktrees_check", WorktreesCheck{Type: TypeWorktreesCheck}, []string{"type"}},
 		{"run_steer", RunSteer{Type: TypeRunSteer}, []string{"message_id", "run_id", "text", "type"}},
 		{"run_steer_result", NewRunSteerResult("r", "m", SteerInjected, ""), []string{"message_id", "outcome", "run_id", "type"}},
 		{"run_steer_result error", NewRunSteerResult("r", "m", SteerFailed, "boom"), []string{"error", "message_id", "outcome", "run_id", "type"}},
@@ -92,7 +93,7 @@ func TestWireFieldNames(t *testing.T) {
 
 func TestListsNeverNull(t *testing.T) {
 	data, _ := json.Marshal(NewHello("1", "linux", "amd64", nil))
-	if string(data) != `{"type":"hello","runner_version":"1","os":"linux","arch":"amd64","agents":[],"capabilities":["workflow/1","branch/1","model/1","steer/1","tools/1","omp/1","images/1","drafts/1","secrets/1","crons/1","stagemodel/1","resume/1"]}` {
+	if string(data) != `{"type":"hello","runner_version":"1","os":"linux","arch":"amd64","agents":[],"capabilities":["workflow/1","branch/1","model/1","steer/1","tools/1","omp/1","images/1","drafts/1","secrets/1","crons/1","stagemodel/1","resume/1","worktrees/1"]}` {
 		t.Fatalf("hello = %s", data)
 	}
 	data, _ = json.Marshal(NewHello("1", "l", "a", []AgentAvailability{{AgentID: "x"}}))
@@ -137,6 +138,26 @@ func TestHelloAdvertisesSteer(t *testing.T) {
 		}
 	}
 	t.Fatalf("capabilities = %v, want steer/1", h.Capabilities)
+}
+
+func TestHelloAdvertisesWorktrees(t *testing.T) {
+	h := NewHello("1", "linux", "amd64", nil)
+	for _, c := range h.Capabilities {
+		if c == CapabilityWorktrees {
+			return
+		}
+	}
+	t.Fatalf("capabilities = %v, want %s", h.Capabilities, CapabilityWorktrees)
+}
+
+func TestWorktreesCheckDecodes(t *testing.T) {
+	env, err := Decode([]byte(`{"type":"worktrees_check"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.Type != TypeWorktreesCheck {
+		t.Fatalf("type = %q, want %q", env.Type, TypeWorktreesCheck)
+	}
 }
 
 func TestHelloAdvertisesCrons(t *testing.T) {

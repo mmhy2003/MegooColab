@@ -17,6 +17,7 @@ from app.notifications.models import Kind
 from app.projects.access import can_manage_project, get_project_for
 from app.projects.models import BoardColumn, ColumnCategory, Label, Project, ProjectTeam
 from app.projects.schemas import LabelOut
+from app.runner import worktrees
 from app.sprints.service import snapshot_if_active
 from app.tasks import ordering
 from app.tasks.branches import branch_from_locked, valid_branch_name
@@ -793,6 +794,7 @@ async def move_task(db: AsyncSession, user: User, project: Project, task: Task, 
     if column.id != old_column_id:
         await trigger_emit.task_moved(db, task, old_column_id, column, user)
     if column.category == ColumnCategory.done and not was_done:
+        await worktrees.released(db, task_ids=[task.id])
         from app.mcp_server.auth import current_run  # local: the MCP tools import this module
 
         run = current_run.get()  # a chat's agent, acting with its owner's rights
