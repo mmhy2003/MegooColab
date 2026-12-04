@@ -4,8 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { SendButton } from "@/components/ui/SendButton";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { isSendShortcut } from "@/lib/keys";
 import { qk } from "@/lib/queries";
 import { useDocuments, useMockups, useWorkflow } from "@/lib/workflow";
 
@@ -72,6 +74,7 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
   };
 
   const sendFeedback = () => {
+    if (busy) return;
     const text = feedback.trim();
     if (!text) {
       setError("Add a comment explaining what should change.");
@@ -166,16 +169,21 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
               value={feedback}
               disabled={!asking && !awaitingDesign}
               onChange={(e) => setFeedback(e.target.value)}
+              onKeyDown={(e) => {
+                if (!isSendShortcut(e)) return;
+                e.preventDefault();
+                sendFeedback();
+              }}
             />
           </label>
           {asking ? (
-            <Button disabled={busy} onClick={sendFeedback}>
+            <SendButton disabled={busy} onClick={sendFeedback}>
               Send feedback
-            </Button>
+            </SendButton>
           ) : awaitingDesign ? (
-            <Button variant="danger" disabled={busy} onClick={sendFeedback}>
+            <SendButton variant="danger" disabled={busy} onClick={sendFeedback}>
               Request changes
-            </Button>
+            </SendButton>
           ) : (
             <p className="text-xs text-muted-foreground">The agent is working. You can reply when it asks a question or submits the design.</p>
           )}

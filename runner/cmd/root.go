@@ -26,7 +26,7 @@ func newRootCmd(version string) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(newLoginCmd(), newDoctorCmd(), newVersionCmd(version), newRunCmd(version), newServiceCmd(), newServicesCmd(), newSpikeCmd())
+	root.AddCommand(newLoginCmd(), newDoctorCmd(), newVersionCmd(version), newRunCmd(version), newServiceCmd(), newServicesCmd(), newWorktreesCmd(), newSpikeCmd())
 	return root
 }
 

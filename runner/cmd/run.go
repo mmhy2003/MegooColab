@@ -156,6 +156,7 @@ func runConnection(ctx context.Context, out io.Writer, cfg config.Config, versio
 	mgr := jobs.New(func(v any) error { return c.Send(v) }, cacheRoot)
 	mgr.ServerURL, mgr.Token = cfg.URL, cfg.Token // where the runs' images are downloaded from
 	mgr.Log = out
+	mgr.WorktreeRetention, mgr.WorktreesAuto = cfg.Retention()
 	c = conn.New(cfg, version, mgr.Probe)
 	c.OnState = func(s string) { fmt.Fprintln(out, s) }
 

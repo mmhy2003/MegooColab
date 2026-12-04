@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { SendButton } from "@/components/ui/SendButton";
 import { useDraftAgents, type DraftTarget, type KbDraft } from "@/lib/kbDrafts";
+import { submitOnSendShortcut } from "@/lib/keys";
 
 const AUTHOR_STYLE = {
   person: "self-end max-w-[90%] border border-line bg-surface-2",
@@ -42,6 +44,7 @@ export function DraftConversation({
   const agents = useDraftAgents(draft.space.id, choosing);
   const list = useRef<HTMLOListElement>(null);
   const count = draft.messages.length;
+  const canSend = !busy && !editing && !sending && !!text.trim() && !!draft.agent;
 
   // open at the newest message, and follow the ones that arrive
   useEffect(() => {
@@ -49,6 +52,7 @@ export function DraftConversation({
   }, [count]);
 
   const send = async () => {
+    if (!canSend) return;
     setSending(true);
     if (await onSend(text.trim())) setText("");
     setSending(false);
@@ -116,13 +120,14 @@ export function DraftConversation({
           value={text}
           maxLength={20000}
           onChange={(e) => setText(e.target.value)}
+          onKeyDown={submitOnSendShortcut}
           placeholder="Add a rollback section, shorten the intro, drop the FAQ…"
           className="block min-h-20 w-full rounded border border-line bg-surface-2 p-2 text-sm"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" disabled={busy || editing || sending || !text.trim() || !draft.agent}>
+          <SendButton type="submit" disabled={!canSend}>
             Send
-          </Button>
+          </SendButton>
           {editing && <span className="text-xs text-muted-foreground">Done editing first</span>}
         </div>
       </form>

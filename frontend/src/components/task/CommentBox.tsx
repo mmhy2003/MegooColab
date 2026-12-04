@@ -6,9 +6,10 @@ import { ImageAttach, ImageDropZone } from "@/components/images/ImageAttach";
 import { Command, CommandItem, CommandList } from "@/components/shadcn/command";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/shadcn/popover";
 import { PhoneComposerContext } from "@/components/task/PhoneComposer";
-import { Button } from "@/components/ui/Button";
+import { SendButton } from "@/components/ui/SendButton";
 import { hasAgentMention, removeAgentMentions } from "@/lib/agentMessages";
 import { useImageDraft } from "@/lib/images";
+import { submitOnSendShortcut } from "@/lib/keys";
 import { encodeMentions, mentionAt, mentionRanges, type PickedMention } from "@/lib/mentions";
 
 type Person = { id: string; name: string };
@@ -73,6 +74,7 @@ export function CommentBox({
   const images = useImageDraft(noImages);
   // switched to the agent with images it can't be sent: they stay, the send waits until they are taken out
   const blocked = !!noImages && images.items.length > 0;
+  const canSend = !busy && !!body.trim() && !images.uploading && !blocked;
   const ranges = mentionRanges(body, picked);
   const people: Option[] = tellable ? [{ ...agent, agent: true }, ...users] : users;
   const options = mention ? matching(people, mention.query) : [];
@@ -101,7 +103,7 @@ export function CommentBox({
       data-to-agent={toAgent || undefined}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (!body.trim() || images.uploading || blocked) return;
+        if (!canSend) return;
         setBusy(true);
         try {
           await onSubmit(sent, toAgent, images.ids);
@@ -186,7 +188,7 @@ export function CommentBox({
                       return;
                     }
                   }
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+                  submitOnSendShortcut(e);
                 }}
               />
             </div>
@@ -249,13 +251,13 @@ export function CommentBox({
           </span>
           Send to {agent?.name ?? "the agent"}
         </button>
-        <Button
+        <SendButton
           type="submit"
           className={`ml-auto ${toAgent ? "border-violet bg-violet text-on-accent dark:bg-violet" : ""}`}
-          disabled={busy || !body.trim() || images.uploading || blocked}
+          disabled={!canSend}
         >
           {toAgent ? "Send to agent" : "Comment"}
-        </Button>
+        </SendButton>
       </div>
       {!agent && <p className="text-xs text-muted-foreground">No agent is assigned to this task.</p>}
       {agent && !canTellAgent && (

@@ -40,6 +40,7 @@ from app.notifications import service as notifications
 from app.notifications.models import Kind
 from app.projects.access import can_manage_project, project_team_ids
 from app.projects.models import BoardColumn, ColumnCategory, Project, PrReview
+from app.runner import worktrees
 from app.tasks.models import Task, TaskEvent, TaskType
 from app.tasks.service import apply_column, end_position, notify_done, record_event
 from app.teams.service import user_team_ids
@@ -1232,6 +1233,7 @@ async def move_to_category(db: AsyncSession, task: Task, category: str) -> None:
     await trigger_emit.task_moved(db, task, frm, column, None)
     if column.category == ColumnCategory.done and not was_done:
         await notify_done(db, task)
+        await worktrees.released(db, task_ids=[task.id])
 
 
 # The build and finish stages and freestyle turns register their role and accept handlers on import; importing them

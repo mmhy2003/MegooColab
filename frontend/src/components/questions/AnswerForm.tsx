@@ -3,9 +3,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
+import { SendButton } from "@/components/ui/SendButton";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { submitOnSendShortcut } from "@/lib/keys";
 import { type Question, questionKeys } from "@/lib/questions";
 
 const ANSWER_MAX = 20000;
@@ -17,6 +18,7 @@ export function AnswerForm({ question }: { question: Question }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!question.can_answer) return null;
+  const canSend = !busy && !!text.trim();
 
   return (
     <form
@@ -24,6 +26,7 @@ export function AnswerForm({ question }: { question: Question }) {
       className="card space-y-2 p-4"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (!canSend) return;
         setError(null);
         setBusy(true);
         try {
@@ -48,13 +51,14 @@ export function AnswerForm({ question }: { question: Question }) {
         className="w-full rounded border border-line bg-surface-2 px-3 py-2 text-sm text-fg focus:border-cyan focus:outline-none"
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={submitOnSendShortcut}
       />
       {question.status === "routed" && (
         <p className="text-xs text-muted-foreground">Answering now stops the agent that is working on it.</p>
       )}
-      <Button type="submit" disabled={busy || !text.trim()}>
+      <SendButton type="submit" disabled={!canSend}>
         Post answer
-      </Button>
+      </SendButton>
       {error && (
         <p role="alert" className="text-sm text-pink">
           {error}

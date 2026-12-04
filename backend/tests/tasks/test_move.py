@@ -1,8 +1,11 @@
 from sqlalchemy import select
 
-from app.tasks.models import TaskEvent
+from app.agent_runs.models import AgentRun
+from app.agents.models import Agent
+from app.tasks.models import Task, TaskEvent
 from app.tasks.ordering import needs_rebalance, position_between
-from tests.factories import make_project
+from tests.factories import make_project, make_user
+from tests.runner.test_worktrees_released import spy_released
 
 
 def test_position_between_cases():
@@ -56,6 +59,40 @@ async def test_move_into_done_sets_completed_at_and_out_clears_it(client, db):
     assert r.json()["completed_at"] is not None
     r = await client.post(f"/api/tasks/{a}/move", json={"column_id": cols["In Review"]["id"]})
     assert r.json()["completed_at"] is None
+
+
+async def _ran_on(db, key):
+    """An agent of a new user ran on the task; returns that user."""
+    owner = await make_user(db)
+    agent = Agent(owner_id=owner.id, name="laptop-claude", program="claude_code")
+    db.add(agent)
+    await db.flush()
+    task_id = await db.scalar(select(Task.id).where(Task.number == int(key.split("-")[1])))
+    db.add(AgentRun(task_id=task_id, agent_id=agent.id, requested_by=owner.id, policy="workspace",
+                    status="completed", prompt="p"))
+    await db.commit()
+    return owner
+
+
+async def test_move_into_done_publishes_worktrees_released(client, db, monkeypatch):
+    cols, (a, _, _) = await _setup(client, db)
+    owner = await _ran_on(db, a)
+    seen = spy_released(monkeypatch)
+    r = await client.post(f"/api/tasks/{a}/move", json={"column_id": cols["Done"]["id"]})
+    assert r.status_code == 200, r.text
+    assert [e.user_id for e in seen] == [owner.id]
+    await client.post(f"/api/tasks/{a}/move", json={"column_id": cols["Done"]["id"]})  # within Done
+    assert len(seen) == 1
+
+
+async def test_move_between_non_done_columns_publishes_nothing(client, db, monkeypatch):
+    cols, (a, _, _) = await _setup(client, db)
+    await _ran_on(db, a)
+    seen = spy_released(monkeypatch)
+    for name in ("In Progress", "In Review", "To Do"):
+        r = await client.post(f"/api/tasks/{a}/move", json={"column_id": cols[name]["id"]})
+        assert r.status_code == 200, r.text
+    assert seen == []
 
 
 async def test_move_neighbor_from_other_column_422(client, db):

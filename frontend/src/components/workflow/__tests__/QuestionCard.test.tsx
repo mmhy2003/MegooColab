@@ -286,6 +286,11 @@ describe("QuestionCard", () => {
     expect(sentBody()).toEqual({ text: "MySQL" });
   });
 
+  it("Send answer shows the keycap", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Send answer" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+  });
+
   it("plain Enter on a choice does not send", async () => {
     const { answers } = setup();
     fireEvent.click(screen.getByRole("button", { name: /SQLite/ }));
@@ -383,14 +388,35 @@ describe("QuestionCard with a form", () => {
     expect(screen.getByText("Waiting on the agent's owner, a project manager or an admin to answer.")).toBeInTheDocument();
   });
 
-  it("Ctrl+Enter on a form question sends nothing", async () => {
-    const { answers } = setup(formQuestion);
+  it("Send answer on a form question shows the keycap", async () => {
+    setup(formQuestion);
+    await screen.findByLabelText("Release name");
+    expect(send().querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+  });
+
+  it("Ctrl+Enter on a valid form sends it as data", async () => {
+    const { answers, sentBody } = setup(formQuestion);
     await userEvent.type(await screen.findByLabelText("Release name"), "v1");
     await waitFor(() => expect(send()).toBeEnabled());
     fireEvent.keyDown(screen.getByLabelText("Release name"), { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ data: { name: "v1", due: "", kind: ["patch"], notify: true } });
+  });
+
+  it("Ctrl+Enter in own words sends the text", async () => {
+    const { answers, sentBody } = setup(formQuestion);
+    await screen.findByLabelText("Release name");
     fireEvent.click(screen.getByRole("button", { name: "Answer in your own words instead" }));
-    fireEvent.change(screen.getByLabelText("Your answer"), { target: { value: "Call it v1" } });
-    fireEvent.keyDown(screen.getByLabelText("Your answer"), { key: "Enter", ctrlKey: true });
+    const box = screen.getByLabelText("Your answer");
+    fireEvent.change(box, { target: { value: "Call it v1" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(sentBody()).toEqual({ text: "Call it v1" });
+  });
+
+  it("Ctrl+Enter on an invalid form sends nothing", async () => {
+    const { answers } = setup(formQuestion);
+    fireEvent.keyDown(await screen.findByLabelText("Release name"), { key: "Enter", ctrlKey: true });
     await act(() => new Promise((r) => setTimeout(r, 50)));
     expect(answers()).toHaveLength(0);
   });

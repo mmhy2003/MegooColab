@@ -75,6 +75,47 @@ describe("ChatComposer", () => {
     expect(screen.getByText("This chat has ended.")).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
+
+  describe("send shortcut", () => {
+    const box = () => screen.getByRole("textbox", { name: "Message laptop-claude" });
+    const posts = (calls: { method: string }[]) => calls.filter((c) => c.method === "POST");
+
+    it("the Send button shows the keycap", () => {
+      stubFetch();
+      withClient(<ChatComposer chat={chat({ intent: "answer" })} agentRunning={false} />);
+      expect(screen.getByRole("button", { name: "Send" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    });
+
+    it.each([{ ctrlKey: true }, { metaKey: true }])("Enter with %o sends", async (mod) => {
+      const calls = stubFetch();
+      withClient(<ChatComposer chat={chat({ intent: "answer" })} agentRunning={false} />);
+      fireEvent.change(box(), { target: { value: "Postgres" } });
+      fireEvent.keyDown(box(), { key: "Enter", ...mod });
+      await waitFor(() => expect(posts(calls)).toHaveLength(1));
+      expect(posts(calls)[0]).toMatchObject({ url: "/api/chats/c1/messages", body: { body: "Postgres" } });
+    });
+
+    it("plain Enter doesn't send", () => {
+      const calls = stubFetch();
+      withClient(<ChatComposer chat={chat({ intent: "answer" })} agentRunning={false} />);
+      fireEvent.change(box(), { target: { value: "Postgres" } });
+      fireEvent.keyDown(box(), { key: "Enter" });
+      expect(posts(calls)).toHaveLength(0);
+    });
+
+    it("a second press while sending doesn't send again", async () => {
+      const fetch = vi.fn((_url: string, init?: RequestInit) =>
+        init?.method === "POST" ? new Promise<Response>(() => {}) : Promise.resolve(new Response("{}")),
+      );
+      vi.stubGlobal("fetch", fetch);
+      withClient(<ChatComposer chat={chat({ intent: "answer" })} agentRunning={false} />);
+      fireEvent.change(box(), { target: { value: "Postgres" } });
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      await waitFor(() => expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1));
+      expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    });
+  });
 });
 
 describe("BoardDialog", () => {

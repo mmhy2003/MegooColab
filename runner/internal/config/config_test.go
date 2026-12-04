@@ -4,6 +4,7 @@ import (
 	"os"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func isolate(t *testing.T) {
@@ -65,5 +66,51 @@ func TestURLNormalization(t *testing.T) {
 	isolate(t)
 	if err := Save(Config{URL: "ftp://x", Token: "t"}); err == nil {
 		t.Error("Save should reject a non-http URL")
+	}
+}
+
+func TestRetentionDefaultsToSevenDays(t *testing.T) {
+	isolate(t)
+	d, auto := Config{}.Retention()
+	if d != 7*24*time.Hour || !auto {
+		t.Fatalf("Retention() = %v, %v; want 168h, true", d, auto)
+	}
+}
+
+func TestRetentionZeroAndNegative(t *testing.T) {
+	isolate(t)
+	zero, neg := 0, -1
+	if d, auto := (Config{WorktreeRetentionDays: &zero}).Retention(); d != 0 || !auto {
+		t.Errorf("0 days: Retention() = %v, %v; want 0, true", d, auto)
+	}
+	if d, auto := (Config{WorktreeRetentionDays: &neg}).Retention(); d != 0 || auto {
+		t.Errorf("-1 days: Retention() = %v, %v; want 0, false", d, auto)
+	}
+}
+
+func TestRetentionRoundTrips(t *testing.T) {
+	isolate(t)
+	three := 3
+	if err := Save(Config{URL: "https://colab.example.com", Token: "t", WorktreeRetentionDays: &three}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WorktreeRetentionDays == nil || *got.WorktreeRetentionDays != 3 {
+		t.Fatalf("WorktreeRetentionDays = %v, want 3", got.WorktreeRetentionDays)
+	}
+
+	p, _ := Path()
+	if err := os.WriteFile(p, []byte(`{"url":"https://colab.example.com","token":"t"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.WorktreeRetentionDays != nil {
+		t.Fatalf("WorktreeRetentionDays = %d, want nil", *got.WorktreeRetentionDays)
 	}
 }

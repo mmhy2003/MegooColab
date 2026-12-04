@@ -112,6 +112,63 @@ describe("AskQuestion", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask anyway" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You have 20 open questions");
   });
+
+  describe("send shortcut", () => {
+    function setup(suggest: () => Promise<Response> = async () => json([])) {
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/questions/targets") return json([{ key: "PAY", name: "Payments" }]);
+        if (url === "/api/questions/suggest") return suggest();
+        if (url === "/api/questions" && init?.method === "POST") return json({ question: Q, suggestions: [] }, 201);
+        return json([]);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      wrap(<AskQuestion />);
+      return fetchMock;
+    }
+    const posts = (fetchMock: ReturnType<typeof setup>, url: string) =>
+      fetchMock.mock.calls.filter(([u, i]) => u === url && i?.method === "POST");
+
+    async function fill() {
+      await screen.findByRole("option", { name: "PAY — Payments" });
+      fireEvent.change(screen.getByLabelText("Project"), { target: { value: "PAY" } });
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Signed how?" } });
+    }
+
+    it("Check for existing answers shows the keycap", () => {
+      setup();
+      expect(screen.getByRole("button", { name: "Check for existing answers" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    });
+
+    it.each(["Question", "Context (optional)"])("Ctrl+Enter checks, then ⌘+Enter in %s asks", async (field) => {
+      const fetchMock = setup();
+      await fill();
+      fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter", ctrlKey: true });
+      const askAnyway = await screen.findByRole("button", { name: "Ask anyway" });
+      expect(posts(fetchMock, "/api/questions/suggest")).toHaveLength(1);
+      expect(askAnyway.querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+      expect(posts(fetchMock, "/api/questions")).toHaveLength(0);
+      fireEvent.keyDown(screen.getByLabelText(field), { key: "Enter", metaKey: true });
+      await waitFor(() => expect(posts(fetchMock, "/api/questions")).toHaveLength(1));
+      expect(posts(fetchMock, "/api/questions/suggest")).toHaveLength(1);
+    });
+
+    it("plain Enter posts nothing", async () => {
+      const fetchMock = setup();
+      await fill();
+      fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(posts(fetchMock, "/api/questions/suggest")).toHaveLength(0);
+    });
+
+    it("two quick presses while checking check once", async () => {
+      const fetchMock = setup(() => new Promise<Response>(() => {}));
+      await fill();
+      fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(screen.getByLabelText("Question"), { key: "Enter", ctrlKey: true });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(posts(fetchMock, "/api/questions/suggest")).toHaveLength(1);
+    });
+  });
 });
 
 describe("AskQuestion: who answers", () => {
@@ -321,6 +378,53 @@ describe("AnswerForm", () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/questions/q1/answer");
     expect(JSON.parse(String(init.body))).toEqual({ answer_md: "HMAC." });
+  });
+
+  const answerable = { ...Q, can_answer: true };
+  const answerPosts = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.filter(([u, i]) => u === "/api/questions/q1/answer" && (i as RequestInit)?.method === "POST");
+
+  it("Post answer shows the keycap", () => {
+    wrap(<AnswerForm question={answerable} />);
+    expect(screen.getByRole("button", { name: "Post answer" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["⌘", { metaKey: true }],
+  ])("%s+Enter posts the answer once", async (_, mod) => {
+    const fetchMock = vi.fn(async () => json({ ...Q, status: "answered" }));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<AnswerForm question={answerable} />);
+    const box = screen.getByLabelText("Answer it yourself");
+    fireEvent.change(box, { target: { value: "HMAC." } });
+    fireEvent.keyDown(box, { key: "Enter", ...mod });
+    await waitFor(() => expect(answerPosts(fetchMock)).toHaveLength(1));
+    expect(JSON.parse(String((answerPosts(fetchMock)[0][1] as RequestInit).body))).toEqual({ answer_md: "HMAC." });
+  });
+
+  it("plain Enter, or Ctrl+Enter on an empty box, posts nothing", async () => {
+    const fetchMock = vi.fn(async () => json({ ...Q, status: "answered" }));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<AnswerForm question={answerable} />);
+    const box = screen.getByLabelText("Answer it yourself");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.change(box, { target: { value: "HMAC." } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answerPosts(fetchMock)).toHaveLength(0);
+  });
+
+  it("Ctrl+Enter twice while posting posts once", async () => {
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    wrap(<AnswerForm question={answerable} />);
+    const box = screen.getByLabelText("Answer it yourself");
+    fireEvent.change(box, { target: { value: "HMAC." } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(answerPosts(fetchMock)).toHaveLength(1);
   });
 });
 

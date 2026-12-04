@@ -85,14 +85,10 @@ func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, t
 	if out, e := git(repo, "rev-parse", "--is-inside-work-tree"); e != nil || out != "true" {
 		return "", "", false, fmt.Errorf("worktree: %q is not a git work tree", repo)
 	}
-	if !safeID.MatchString(taskKey) || !safeID.MatchString(agentID) {
-		return "", "", false, fmt.Errorf("worktree: unsafe agent id or task key")
+	if path, err = PathFor(cacheRoot, agentID, taskKey); err != nil {
+		return "", "", false, err
 	}
 	branch = "megoo/" + taskKey + "-" + Slug(title)
-	path = filepath.Join(cacheRoot, "worktrees", agentID, taskKey)
-	if rel, e := filepath.Rel(filepath.Join(cacheRoot, "worktrees"), path); e != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", false, fmt.Errorf("worktree: path escapes the worktree root")
-	}
 	unlock, err := lockPath(ctx, path)
 	if err != nil {
 		return "", "", false, fmt.Errorf("worktree: %w", err)
@@ -202,6 +198,9 @@ const (
 	noGitdir  = "no gitdir in .git"
 )
 
+// Discard is discard for a caller outside the package: finishing a removal that stopped part-way.
+func Discard(repo, path string, logw io.Writer) { discard(repo, path, logw) }
+
 // discard removes the worktree at path, best effort: git's removal first, then
 // whatever directory is left, then the registration. Failures are logged; the
 // next Ensure finds any remains and tries again.
@@ -267,7 +266,8 @@ func lockPath(ctx context.Context, path string) (unlock func(), err error) {
 }
 
 // worktreeEntry reports whether path is a registered worktree of repo and, if
-// it is locked, the lock reason, from `git worktree list --porcelain`.
+// it is locked, the lock reason, from `git worktree list --porcelain`. A lock
+// with no reason reads as "locked".
 func worktreeEntry(repo, path string) (registered bool, lock string, err error) {
 	out, err := git(repo, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -281,7 +281,10 @@ func worktreeEntry(repo, path string) (registered bool, lock string, err error) 
 			continue
 		}
 		for _, l := range lines[1:] {
-			if reason, ok := strings.CutPrefix(strings.TrimSpace(l), "locked "); ok {
+			if l = strings.TrimSpace(l); l == "locked" {
+				return true, l, nil
+			}
+			if reason, ok := strings.CutPrefix(l, "locked "); ok {
 				return true, reason, nil
 			}
 		}

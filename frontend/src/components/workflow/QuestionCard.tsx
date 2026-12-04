@@ -1,16 +1,17 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { Surface } from "@/components/a2ui/Surface";
 import { ImageAttach, ImageDropZone } from "@/components/images/ImageAttach";
 import { ImageGallery } from "@/components/images/ImageGallery";
-import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
+import { SendButton } from "@/components/ui/SendButton";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { useImageDraft } from "@/lib/images";
+import { isSendShortcut } from "@/lib/keys";
 import { qk } from "@/lib/queries";
 import type { ActivityItem, ActivityQuestion, FormValues, MockupInfo } from "@/lib/types";
 
@@ -137,7 +138,7 @@ export function QuestionCard({
       )}
 
       {answerable && q.form ? (
-        <div className="space-y-2">
+        <div className="space-y-2" onKeyDown={onSendShortcut(sendForm)}>
           {/* hidden, not unmounted, in own-words mode: what the person filled in survives the switch */}
           <div className={ownWords ? "hidden" : undefined}>
             <Surface
@@ -153,19 +154,15 @@ export function QuestionCard({
             {ownWords ? "Back to the form" : "Answer in your own words instead"}
           </button>
           {ownWords && ownWordsBox}
-          <Button disabled={!formReady || busy} onClick={sendForm}>
+          <SendButton disabled={!formReady || busy} onClick={sendForm}>
             Send answer
-          </Button>
+          </SendButton>
         </div>
       ) : answerable ? (
         <div
           className="space-y-2"
           // ⌘/Ctrl+Enter sends the highlighted choice, not the focused button; preventDefault keeps the browser from clicking that button too
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey)) return;
-            e.preventDefault();
-            sendSelected();
-          }}
+          onKeyDown={onSendShortcut(sendSelected)}
         >
           <ul className="space-y-1">
             {choices.map((c) => (
@@ -199,9 +196,9 @@ export function QuestionCard({
             <p className="text-xs text-muted-foreground">Selected in the mockup: {selected}</p>
           )}
           {other && ownWordsBox}
-          <Button disabled={!ready || busy} onClick={sendSelected}>
+          <SendButton disabled={!ready || busy} onClick={sendSelected}>
             Send answer
-          </Button>
+          </SendButton>
         </div>
       ) : (
         <>
@@ -250,3 +247,10 @@ export function QuestionCard({
 }
 
 function noop() {}
+
+/** A send box's keydown: the send shortcut sends; preventDefault keeps the browser from also clicking a focused button. */
+const onSendShortcut = (send: () => void) => (e: KeyboardEvent<HTMLDivElement>) => {
+  if (!isSendShortcut(e)) return;
+  e.preventDefault();
+  send();
+};

@@ -17,6 +17,7 @@ from app.jobs.models import Job
 from app.tasks.models import Task
 from app.workflow import finish
 from app.workflow.methodology import DEFAULTS_DIR
+from tests.runner.test_worktrees_released import spy_released
 from tests.workflow.test_build import _last, _review
 from tests.workflow.test_engine import _events, _finish, _runs, _wf
 from tests.workflow.test_review_done import (
@@ -172,15 +173,18 @@ async def test_report_finish_tracks_pr_and_refresh_reaches_status(db, tc_factory
     assert len(await _events(b.task_id, "pr.status")) == 1  # nothing changed, nothing recorded
 
 
-async def test_merged_pr_finishes_waiting_workflow(db, tc_factory, github):
+async def test_merged_pr_finishes_waiting_workflow(db, tc_factory, github, monkeypatch):
     tc = tc_factory(lifespan=True)
     b, _conn = await _finished_waiting(db, tc, github)
     wf = await _wf(b.task_id)
     assert (wf.status, wf.needs) == ("waiting_human", "human_code_review")
+    seen = spy_released(monkeypatch)
     await _refresh(b.task_id)
     assert (await _wf(b.task_id)).status == "waiting_human"  # still open
+    assert seen == []
     github.set(state="closed", merged=True, runs=[("completed", "success")])
     await _refresh(b.task_id)
+    assert seen  # the runners that worked on it check their worktrees
     wf = await _wf(b.task_id)
     assert (wf.status, wf.needs) == ("finished", None)
     assert len(await _events(b.task_id, "pr.merged")) == 1
@@ -203,16 +207,27 @@ async def test_pr_merged_before_finish_run_ends(db, tc_factory, github):
     assert (wf.status, wf.needs) == ("finished", None)  # never waits on a PR already merged
 
 
-async def test_closed_pr_escalates_and_accept_or_retry(db, tc_factory, github):
+async def test_closed_pr_escalates_and_accept_or_retry(db, tc_factory, github, monkeypatch):
     tc = tc_factory(lifespan=True)
     b, _conn = await _finished_waiting(db, tc, github)
+    seen = spy_released(monkeypatch)
     github.set(state="closed")
     await _refresh(b.task_id)
     wf = await _wf(b.task_id)
     assert (wf.status, wf.needs, wf.escalation_reason) == ("waiting_human", "escalation", "pr_closed")
+    assert seen
     r = tc.post(f"/api/tasks/{b.key}/workflow/escalation", json={"action": "retry"})
     assert r.status_code == 200, r.text
     assert (await _last(b.task_id)).workflow_role == "finish"
+
+
+async def test_unchanged_status_publishes_nothing(db, tc_factory, github, monkeypatch):
+    tc = tc_factory(lifespan=True)
+    b, _conn = await _finished_waiting(db, tc, github)
+    seen = spy_released(monkeypatch)
+    await _refresh(b.task_id)
+    await _refresh(b.task_id)
+    assert (await _row(b.task_id)).state == "open" and seen == []
 
 
 async def test_closed_pr_accept_finishes(db, tc_factory, github):
