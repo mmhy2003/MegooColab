@@ -431,4 +431,12 @@ class RunSteer(BaseModel):
     images: list[RunImage] = []  # only to a runner with images/1
 
 
-ServerMessage = Welcome | RunStart | RunCancel | DraftDone | ConfigChanged | RunSteer | ToolsPush | ToolsScan
+class WorktreesCheck(BaseModel):
+    """A worktree may have been released (capability worktrees/1): the runner checks its worktrees with the server."""
+
+    type: Literal["worktrees_check"] = "worktrees_check"
+
+
+ServerMessage = (
+    Welcome | RunStart | RunCancel | DraftDone | ConfigChanged | RunSteer | ToolsPush | ToolsScan | WorktreesCheck
+)

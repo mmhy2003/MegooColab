@@ -42,6 +42,8 @@ STAGE_MODEL_CAPABILITY = "stagemodel/1"
 STAGE_MODEL_PROBLEM = "runner too old to choose a model per stage — update megoocolab-runner"
 # the runner keeps its runs through a drop of up to welcome.grace_seconds and lists them in runs_held
 RESUME_CAPABILITY = "resume/1"
+# the runner makes a worktrees pass (POST /api/runner/worktrees/check) on worktrees_check and removes released worktrees
+WORKTREES_CAPABILITY = "worktrees/1"
 
 
 class RunnerClosed(Exception):
