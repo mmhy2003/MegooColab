@@ -107,6 +107,44 @@ the same file. If `runner.log` cannot be opened, the runner writes to
 elsewhere).
 The file is truncated at start when it exceeds 5 MiB. Interactive `run` prints to the terminal.
 
+### Worktrees
+
+The running runner makes a pass over its worktrees after it connects, when the server says a task
+finished, and once a day. A pass asks the server which worktrees are still needed, and removes each
+released one whose retention has passed and that is safe to remove (see
+[What the runner does and does not do](#what-the-runner-does-and-does-not-do)). What it keeps, and why,
+goes to the runner's log.
+
+The retention is `worktree_retention_days` in `runner.json`: 7 by default, `0` removes at the next
+pass, and a negative number turns automatic removal off. It counts from the release or from the
+worktree's last run, whichever is later, so reopening a task or a fix round reuses the worktree.
+`login` keeps the value.
+
+```json
+{ "url": "https://megoo.example.com", "token": "mgc_...", "worktree_retention_days": 14 }
+```
+
+To clear the backlog, or on a machine that missed releases, make a pass by hand:
+
+```sh
+megoocolab-runner worktrees prune --dry-run         # print what would be removed, remove nothing
+megoocolab-runner worktrees prune --older-than 7d   # released at least 7 days ago (7d, 36h, ...)
+```
+
+```text
+removed       MC-201     pull request merged 2026-11-20
+kept          MC-212     uncommitted changes
+kept          MC-230     retention not reached (removable from 2026-12-09)
+kept          MC-255     still needed
+kept          b018…/HLW-9 unknown to the server
+removed 1 worktrees, kept 4
+```
+
+`--older-than` defaults to `worktree_retention_days` (7 when automatic removal is off). The command
+exits 0 when the pass ran, whatever it kept, and 1 when the server could not be asked; nothing is
+removed then. A pass runs `git fetch origin` in your clone to check that a worktree's commits are on
+`origin`.
+
 ## Test services
 
 A repository can declare the containers its checks need (a database, a search engine, the whole app) in
@@ -194,7 +232,12 @@ containers, such as a MegooColab instance's `megoocolab-*` containers, are never
 - **Worktrees.** Each task runs in its own git worktree at
   `<user cache dir>/megoocolab/worktrees/<agent-id>/<TASK-KEY>`, on branch
   `megoo/<TASK-KEY>-<slug>`, created from the repository path you bound to the project.
-  Your working copy is not touched.
+  Your working copy is not touched. A worktree is removed once its task is Done (and its followed
+  pull request merged or closed), its question is answered or withdrawn, or it was deleted, after the
+  retention (see [Worktrees](#worktrees)). The removal takes its service sets, its local branch and its
+  start-branch record. It is never removed with uncommitted changes, a stash on its branch, or a commit
+  that is on no branch of `origin`, in no other local branch and in no merged pull request. Draft and
+  cron folders and `~/.claude/projects/` are left alone.
 - **Policies.** `read_only` denies all writes and allows only read-only commands
   (`git status|log|diff|show|blame|grep|ls-files`, `ls`, `cat`, `rg`, ...).
   `workspace` allows reads, writes and commands only inside the worktree; anything
