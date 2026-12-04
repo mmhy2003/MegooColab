@@ -39,6 +39,9 @@ type Result struct {
 // servicesTimeout bounds the removal of a worktree's leftover service sets.
 const servicesTimeout = 2 * time.Minute
 
+// KeepUnknown is the Why of a worktree the server does not know, or does not say is this user's.
+const KeepUnknown = "unknown to the server"
+
 // whyInterrupted is the Why of a removal that an earlier pass started and this one finished.
 const whyInterrupted = "an interrupted removal"
 
@@ -145,7 +148,7 @@ func (p *pass) judge(ctx context.Context, e worktree.Entry, a Answer) {
 		return
 	case "released":
 	default:
-		p.decide(e, false, "unknown to the server")
+		p.decide(e, false, KeepUnknown)
 		return
 	}
 	last := worktree.LastRun(e.Path)
