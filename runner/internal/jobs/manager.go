@@ -778,6 +778,20 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 		var start startbranch.Result
 		var taskBranch string
 		var created bool
+		wtPath, err := worktree.PathFor(m.cacheRoot, rs.AgentID, rs.Task.Key)
+		if err != nil {
+			return fail("worktree_failed", err)
+		}
+		// held until drive returns, after the services and the git capture: a pass never removes a worktree a run is using
+		use, err := worktree.AwaitUse(r.ctx, wtPath)
+		if err != nil {
+			return fail("worktree_failed", err)
+		}
+		defer use.Release(true)
+		if marked, ok := use.Removing(); ok { // a removal stopped part-way: finish it, the run gets a fresh worktree
+			worktree.Discard(marked, wtPath, logf)
+			_ = use.ClearMark()
+		}
 		wt, taskBranch, created, err = worktree.EnsureFrom(r.ctx, logf, repo, m.cacheRoot, rs.AgentID, rs.Task.Key,
 			rs.Task.Title, func() (string, error) {
 				res, err := startbranch.Resolve(r.ctx, logf, repo, rs.Branch)

@@ -198,6 +198,9 @@ const (
 	noGitdir  = "no gitdir in .git"
 )
 
+// Discard is discard for a caller outside the package: finishing a removal that stopped part-way.
+func Discard(repo, path string, logw io.Writer) { discard(repo, path, logw) }
+
 // discard removes the worktree at path, best effort: git's removal first, then
 // whatever directory is left, then the registration. Failures are logged; the
 // next Ensure finds any remains and tries again.
