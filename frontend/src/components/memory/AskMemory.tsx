@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
+import { SendButton } from "@/components/ui/SendButton";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { submitOnSendShortcut } from "@/lib/keys";
 import type { MemAnswer } from "@/lib/memory";
 import { useProjects } from "@/lib/project";
 import { useStoredState } from "@/lib/stored";
@@ -27,6 +28,7 @@ export function AskMemory() {
   const setProject = (p: string) => setAsked({ ...asked, project: p });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const canSend = !busy && !!question.trim();
 
   return (
     <section className="card space-y-3 p-4" aria-label="Ask the memory">
@@ -34,6 +36,7 @@ export function AskMemory() {
         className="space-y-3"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!canSend) return;
           setError(null);
           setBusy(true);
           try {
@@ -63,6 +66,7 @@ export function AskMemory() {
             className="w-full rounded border border-line bg-surface-2 px-3 py-2 text-sm text-fg focus:border-cyan focus:outline-none"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={submitOnSendShortcut}
           />
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -84,9 +88,9 @@ export function AskMemory() {
               ))}
             </select>
           </div>
-          <Button type="submit" disabled={busy || !question.trim()}>
+          <SendButton type="submit" disabled={!canSend}>
             Ask
-          </Button>
+          </SendButton>
         </div>
       </form>
       {error && (
