@@ -21,6 +21,7 @@ from app.workflow.models import (
     WorkflowQuestion,
 )
 from tests.factories import DEFAULT_PASSWORD, make_user
+from tests.mcp.test_workflow_tools import _run_token, _tool
 from tests.runner.test_runner_ws import _login
 from tests.workflow.test_engine import (
     _events,
@@ -156,6 +157,17 @@ async def test_new_question_withdraws_old_one(db, tc_factory):
     r = _answer(tc, b, first, text="late")
     assert r.status_code == 409 and r.json()["detail"] == "already_decided"
     assert len(await _events(b.task_id, "question.asked")) == 2
+
+
+async def test_mockups_list_marks_question_mockups(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, run = await _started(db, tc)
+    err, out = _tool(tc, await _run_token(run), "show_mockup", key=b.key, html="<p>x</p>", title="Shown")
+    assert not err and out["version"] == 1, out
+    await _asked(b, run, mockup=MOCKUP)
+    assert [(m["version"], m["from_question"]) for m in tc.get(f"/api/tasks/{b.key}/mockups").json()] == [
+        (1, False), (2, True),
+    ]
 
 
 async def test_mockup_view_headers_exact(db, tc_factory):

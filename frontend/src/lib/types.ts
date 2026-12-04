@@ -65,7 +65,15 @@ export type ActivityQuestion = {
   /** what the person sent with the form; null when they answered in their own words */
   answer_data: FormValues | null;
 };
-export type MockupInfo = { id: string; version: number; title: string; choices: string[]; created_at: string };
+export type MockupInfo = {
+  id: string;
+  version: number;
+  title: string;
+  choices: string[];
+  created_at: string;
+  /** sent with an ask_human question rather than shown with show_mockup (MC-290) */
+  from_question?: boolean;
+};
 /** A form's values: the whole data model of its A2UI surface. */
 export type FormValues = Record<string, unknown>;
 /** An A2UI v1.0 `createSurface` message, as the backend stores it: a form question's or a card's. */
