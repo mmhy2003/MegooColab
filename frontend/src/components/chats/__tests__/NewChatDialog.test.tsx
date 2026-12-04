@@ -11,11 +11,15 @@ const ME = { user: { id: "u1", name: "Owen", email: "o@x.io", role: "member" } }
 const PROJECTS = [{ id: "p1", key: "PAY", name: "Payments" }, { id: "p2", key: "WEB", name: "Web" }];
 const AGENTS = [{ id: "a1", name: "laptop-claude", program: "claude_code", owner: { id: "u1" }, status: "online", can_use: true }];
 
-function renderDialog(projectKey?: string, refuse?: string) {
+function renderDialog(projectKey?: string, refuse?: string, hang = false) {
   const posted: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/images") {
       return new Response(JSON.stringify({ id: "img-1", filename: "a.png", size: 4, content_type: "image/png" }), { status: 201 });
+    }
+    if (init?.method === "POST" && hang) {
+      posted.push(JSON.parse(String(init.body)));
+      return new Promise<Response>(() => {});
     }
     if (init?.method === "POST" && refuse) return new Response(JSON.stringify({ detail: refuse }), { status: 409 });
     if (init?.method === "POST") {
@@ -129,5 +133,50 @@ describe("NewChatDialog", () => {
     expect(screen.getByRole("radio", { name: /^Workflow/ })).toBeChecked();
     fireEvent.click(screen.getByRole("radio", { name: /^Freestyle/ }));
     expect(screen.getByRole("radio", { name: /^Freestyle/ })).toBeChecked();
+  });
+
+  it("Start chat holds the send keycap; Cancel has none", () => {
+    renderDialog("MC");
+    expect(screen.getByRole("button", { name: "Start chat" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    expect(screen.getByRole("button", { name: "Cancel" }).querySelector("kbd")).toBeNull();
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["⌘", { metaKey: true }],
+  ])("%s+Enter in the message starts the chat once", async (_name, mods) => {
+    const posted = renderDialog("MC");
+    const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "Fix the login page" } });
+    fireEvent.keyDown(box, { key: "Enter", ...mods });
+    await waitFor(() => expect(posted).toEqual([{ project_key: "MC", agent_id: null, message: "Fix the login page", image_ids: [], mode: "workflow" }]));
+  });
+
+  it("plain Enter, an empty message, or no project starts nothing", async () => {
+    const posted = renderDialog("MC");
+    let box = screen.getByLabelText("Message");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.change(box, { target: { value: "Fix the login page" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posted).toEqual([]);
+    cleanup();
+    const noProject = renderDialog();
+    box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "Fix the login page" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(noProject).toEqual([]);
+  });
+
+  it("Ctrl+Enter twice while starting starts one chat", async () => {
+    const posted = renderDialog("MC", undefined, true);
+    const box = screen.getByLabelText("Message");
+    fireEvent.change(box, { target: { value: "Fix the login page" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(posted).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posted).toHaveLength(1);
   });
 });
