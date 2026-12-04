@@ -252,6 +252,14 @@ def test_freestyle_and_finish_texts_teach_cards():
             assert phrase in body, (key, phrase)
 
 
+def test_freestyle_text_teaches_mockups():
+    """A freestyle chat's agent may show mockups when asked, and let the person pick by clicking (MC-290)."""
+    body = (methodology.DEFAULTS_DIR / "freestyle.md").read_text(encoding="utf-8")
+    for phrase in ("`show_mockup(key, html, title)`", "**Mockups.**", "mockup_html?", "mockup_choices",
+                   "data-megoo-choice", "Never show one unprompted", "Still reply in text"):
+        assert phrase in body, phrase
+
+
 def _old_default(monkeypatch, key: str, text: str) -> None:
     """Pretend `text` shipped as an earlier default of `key`."""
     import hashlib
