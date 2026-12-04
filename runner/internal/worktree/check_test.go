@@ -7,10 +7,12 @@ import (
 	"testing"
 )
 
-// checkWorktree makes repo and its worktree for MC-1 on megoo/MC-1-t.
+// checkWorktree makes repo, with main pushed to its origin, and its worktree
+// for MC-1 on megoo/MC-1-t.
 func checkWorktree(t *testing.T) (repo, path string) {
 	t.Helper()
 	repo = newRepo(t)
+	withOrigin(t, repo)
 	path, _, err := Ensure(context.Background(), nil, repo, t.TempDir(), "a1", "MC-1", "t")
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +32,7 @@ func write(t *testing.T, p, s string) {
 
 func check(t *testing.T, path string) string {
 	t.Helper()
-	_, why := Check(context.Background(), path, "MC-1", nil, nil)
+	_, why := Check(context.Background(), path, "MC-1", NewProver(), nil)
 	return why
 }
 
@@ -125,6 +127,7 @@ func TestCheckIgnoresIgnoredFilesAndMegoocolab(t *testing.T) {
 	write(t, filepath.Join(repo, ".gitignore"), "node_modules/\n")
 	runGit(t, repo, "add", ".gitignore")
 	runGit(t, repo, "commit", "-q", "-m", "ignore")
+	withOrigin(t, repo)
 	path, _, err := Ensure(context.Background(), nil, repo, t.TempDir(), "a1", "MC-1", "t")
 	if err != nil {
 		t.Fatal(err)
@@ -145,5 +148,19 @@ func TestCheckKeepsAStashOnItsBranch(t *testing.T) {
 	}
 	if why := check(t, path); why != KeepStash {
 		t.Errorf("why = %q", why)
+	}
+}
+
+func TestCheckKeepsAnUnsafeCommit(t *testing.T) {
+	_, path := checkWorktree(t)
+	write(t, filepath.Join(path, "b.txt"), "b")
+	runGit(t, path, "add", "b.txt")
+	runGit(t, path, "commit", "-q", "-m", "work")
+	if why := check(t, path); why != "1 commits are not on origin" {
+		t.Errorf("local commit: why = %q", why)
+	}
+	runGit(t, path, "push", "-q", "origin", "megoo/MC-1-t")
+	if why := check(t, path); why != "" {
+		t.Errorf("pushed: why = %q", why)
 	}
 }

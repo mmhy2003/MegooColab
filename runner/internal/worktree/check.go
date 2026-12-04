@@ -19,10 +19,6 @@ const (
 	KeepOriginUnreachable = "origin unreachable"
 )
 
-// Prover tells whether a commit is safe. A placeholder until it proves anything:
-// Check skips the commit check while it is nil.
-type Prover struct{}
-
 // RepoOf returns the clone a worktree belongs to: its .git file names the
 // admin dir, whose commondir names the clone's .git.
 func RepoOf(path string) (string, error) {
@@ -80,5 +76,8 @@ func Check(ctx context.Context, path, key string, p *Prover, mergedHeads []strin
 	if stashed, err := gitstate.StashedOn(path, prefix); stashed || err != nil {
 		return repo, KeepStash
 	}
-	return repo, ""
+	if st.Head == nil {
+		return repo, ""
+	}
+	return repo, p.Safe(ctx, repo, *st.Head, prefix, mergedHeads)
 }
