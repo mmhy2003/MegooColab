@@ -6619,6 +6619,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * From Question
+             * @default false
+             */
+            from_question: boolean;
         };
         /**
          * ModelOption

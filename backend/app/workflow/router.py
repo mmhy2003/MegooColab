@@ -392,6 +392,7 @@ class MockupOut(BaseModel):
     title: str
     choices: list[str]
     created_at: datetime
+    from_question: bool = False  # sent with an ask_human question (MC-290)
 
 
 MOCKUP_HEADERS = {
@@ -420,8 +421,24 @@ async def answer_question(
 async def list_mockups(key: str, user: AuthedUser, db: DbSession) -> list[MockupOut]:
     task, _ = await get_task_for(db, user, key)
     rows = (await db.execute(select(Mockup).where(Mockup.task_id == task.id).order_by(Mockup.version))).scalars()
+    asked = set(
+        (
+            await db.execute(
+                select(WorkflowQuestion.mockup_id).where(
+                    WorkflowQuestion.task_id == task.id, WorkflowQuestion.mockup_id.is_not(None)
+                )
+            )
+        ).scalars()
+    )
     return [
-        MockupOut(id=m.id, version=m.version, title=m.title, choices=list(m.choices or []), created_at=m.created_at)
+        MockupOut(
+            id=m.id,
+            version=m.version,
+            title=m.title,
+            choices=list(m.choices or []),
+            created_at=m.created_at,
+            from_question=m.id in asked,
+        )
         for m in rows
     ]
 

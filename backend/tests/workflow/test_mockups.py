@@ -6,7 +6,9 @@ from sqlalchemy import func, select
 from app.agent_runs.models import AgentRun
 from app.core.db import SessionLocal
 from app.kb.models import KbDocument, KbFiling
-from app.workflow.models import Mockup, RunRole, WorkflowQuestion
+from app.workflow.models import Mockup, RunRole, WorkflowDocument, WorkflowQuestion
+from tests.chats.helpers import start, world
+from tests.chats.test_chat_workflow import _round
 from tests.mcp.test_workflow_tools import (
     _connect_only_building,
     _my_task,
@@ -16,7 +18,8 @@ from tests.mcp.test_workflow_tools import (
     _tool,
 )
 from tests.workflow.test_documents import _decide, _docs
-from tests.workflow.test_engine import _events, _finish, _runs, _started
+from tests.workflow.test_engine import _events, _finish, _runs, _started, _wf
+from tests.workflow.test_freestyle_engine import _end
 
 HTML = "<html><body><h1>Layout</h1></body></html>"
 
@@ -30,6 +33,15 @@ async def _mockups(task_id) -> list[Mockup]:
     async with SessionLocal() as s:
         rows = await s.execute(select(Mockup).where(Mockup.task_id == task_id).order_by(Mockup.version))
         return list(rows.scalars())
+
+
+async def _freestyle_run(client, db):
+    """A freestyle chat's round and its first run (the same set-up as tests/chats/test_freestyle_tasks.py)."""
+    w = await world(client, db)
+    chat = await start(client, mode="freestyle")
+    rnd = await _round(db, chat)
+    [run] = await _runs(rnd.id)
+    return w, chat, rnd, run
 
 
 async def test_show_mockup_stores_next_version_and_keeps_the_turn(db, tc_factory):
@@ -52,7 +64,7 @@ async def test_show_mockup_role_and_limits(db, tc_factory):
     b, run = await _started(db, tc)
     token = await _run_token(run)
     for role in RunRole:
-        if role == RunRole.brainstorm:
+        if role in (RunRole.brainstorm, RunRole.freestyle):
             continue
         await _set_role(run, role.value, step=1)
         err, text = _tool(tc, token, "show_mockup", key=b.key, html=HTML, title="T")
@@ -151,8 +163,6 @@ async def test_approved_design_files_its_mockup_line(db, tc_factory):
 async def test_a_stale_submitted_design_does_not_block_a_fresh_brainstorm(db, tc_factory):
     """Final review fix: a design left `submitted` by an earlier connect-only workflow (nothing waits on it) must
     not refuse the new agent's mockups."""
-    from app.workflow.models import WorkflowDocument
-
     tc = tc_factory(lifespan=True)
     b, run = await _started(db, tc)
     async with SessionLocal() as s:
@@ -160,3 +170,70 @@ async def test_a_stale_submitted_design_does_not_block_a_fresh_brainstorm(db, tc
         await s.commit()
     token = await _run_token(run)
     assert _tool(tc, token, "show_mockup", key=b.key, html=HTML, title="Fresh") == (False, {"version": 1})
+
+
+async def test_a_freestyle_run_shows_mockups_in_its_chat(client, db, tc_factory):
+    """MC-290: a freestyle chat's agent shows mockups; its round is past brainstorm and design, so no stage check."""
+    tc = tc_factory(lifespan=True)
+    _, chat, rnd, run = await _freestyle_run(client, db)
+    key = chat["rounds"][0]["key"]
+    assert (await _wf(rnd.id)).stage == "build"
+    token = await _run_token(run)
+    assert _tool(tc, token, "show_mockup", key=key, html=HTML, title="Settings") == (False, {"version": 1})
+    assert _tool(tc, token, "show_mockup", key=key, html=HTML, title="Bigger header") == (False, {"version": 2})
+    rows = await _mockups(rnd.id)
+    assert [(m.version, m.title, m.choices) for m in rows] == [(1, "Settings", []), (2, "Bigger header", [])]
+    async with SessionLocal() as s:
+        assert (await s.get(AgentRun, run.id)).status == "running"
+        assert await s.scalar(select(func.count()).select_from(WorkflowQuestion)
+                              .where(WorkflowQuestion.task_id == rnd.id)) == 0
+    shown = sorted((e.data for e in await _events(rnd.id, "mockup.shown")), key=lambda d: d["version"])
+    assert shown == [{"version": 1, "title": "Settings"}, {"version": 2, "title": "Bigger header"}]
+
+
+async def test_a_stale_submitted_design_does_not_block_a_chat(client, db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, chat, rnd, run = await _freestyle_run(client, db)
+    key = chat["rounds"][0]["key"]
+    async with SessionLocal() as s:
+        s.add(WorkflowDocument(task_id=rnd.id, kind="design", version=1, body_md="# Old", status="submitted",
+                               submitted_run_id=None))
+        await s.commit()
+    token = await _run_token(run)
+    assert _tool(tc, token, "show_mockup", key=key, html=HTML, title="Chat") == (False, {"version": 1})
+
+
+async def test_a_freestyle_question_mockup_is_stored_and_answered(client, db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, chat, rnd, run = await _freestyle_run(client, db)
+    key = chat["rounds"][0]["key"]
+    token = await _run_token(run)
+    err, out = _tool(tc, token, "ask_human", key=key, question="Which density?", mockup_html=HTML,
+                     mockup_title="Density", mockup_choices=["a", "b"])
+    assert not err, out
+    [mockup] = await _mockups(rnd.id)
+    assert mockup.choices == ["a", "b"]
+    async with SessionLocal() as s:
+        question = (await s.execute(select(WorkflowQuestion).where(WorkflowQuestion.task_id == rnd.id))).scalar_one()
+    assert question.mockup_id == mockup.id
+    await _end(run.id)
+    r = await client.post(f"/api/tasks/{key}/questions/{question.id}/answer", json={"choice": "a"})
+    assert r.status_code == 200, r.text
+    runs = await _runs(rnd.id)
+    assert len(runs) == 2 and runs[-1].workflow_role == "freestyle"
+
+
+async def test_a_chat_keeps_the_fifty_mockup_limit(client, db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, chat, rnd, run = await _freestyle_run(client, db)
+    key = chat["rounds"][0]["key"]
+    async with SessionLocal() as s:
+        s.add_all(Mockup(task_id=rnd.id, version=n, title=f"m{n}", html=HTML, choices=[]) for n in range(1, 50))
+        await s.commit()
+    token = await _run_token(run)
+    assert _tool(tc, token, "show_mockup", key=key, html=HTML, title="Fiftieth") == (False, {"version": 50})
+    err, text = _tool(tc, token, "show_mockup", key=key, html=HTML, title="One too many")
+    assert err and "too_many_mockups" in text
+    err, text = _tool(tc, token, "ask_human", key=key, question="And?", mockup_html=HTML, mockup_title="Too many")
+    assert err and "too_many_mockups" in text
+    assert await _count(rnd.id) == 50

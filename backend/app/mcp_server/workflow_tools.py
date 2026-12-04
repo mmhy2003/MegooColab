@@ -75,7 +75,7 @@ TOOL_ROLES: dict[str, frozenset[RunRole]] = {
     "report_test_failures": frozenset({RunRole.finish}),
     "report_pr_fix": frozenset({RunRole.pr_fix}),
     "submit_pr_review": frozenset({RunRole.pr_review}),
-    "show_mockup": frozenset({RunRole.brainstorm}),  # also the session resumed to revise a design
+    "show_mockup": frozenset({RunRole.brainstorm, RunRole.freestyle}),  # brainstorm (and its design revision) and freestyle chats (MC-290)
     # reviewers judge records; their read-only sessions cannot run the tests
     "record_decision": frozenset({RunRole.implement, RunRole.step_fix, RunRole.final_fix, RunRole.finish, RunRole.pr_fix,
                                 RunRole.freestyle}),
@@ -295,7 +295,7 @@ def register_workflow_tools(mcp: MCPServer) -> None:
     @mcp.tool()
     async def show_mockup(key: str, html: str, title: str) -> dict[str, Any]:
         """Show the next version of a mockup (one self-contained HTML document, at most 2 MB, and a title) to the
-        people on the task, without asking anything: keep working. Refused while a design awaits approval."""
+        people on the task or chat, without asking anything: keep working. Refused while a design awaits approval."""
         async with tool_session() as (db, user):
             task = await _task(db, user, key, "show_mockup", write=True)
             if current_run.get() is not None:

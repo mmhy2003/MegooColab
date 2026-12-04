@@ -21,8 +21,28 @@ const MAX_FEEDBACK = 4000;
  * A viewer following the newest version moves on when a new one arrives; one looking at an older version stays
  * and gets a "vN is ready" button. Feedback goes where the workflow waits: the open question, or a request for
  * changes to the submitted design. Approving the version the design was submitted with approves the design.
+ * In a freestyle chat (MC-290) the panel follows the newest shown mockup, not a question's, and has no Feedback:
+ * the chat's message box is the reply.
  */
-export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; disabled?: boolean }) {
+export function MockupPanel({
+  taskKey,
+  disabled = false,
+  feedback = true,
+  follow,
+  picked,
+  onPick,
+}: {
+  taskKey: string;
+  disabled?: boolean;
+  /** false leaves out the Feedback box and its line (a freestyle chat: the message box is the reply) */
+  feedback?: boolean;
+  /** the followed version: what the panel shows while the viewer has picked none; default the newest */
+  follow?: number;
+  /** with onPick, the parent holds the picked version (null: following) */
+  picked?: number | null;
+  /** called with the picked version, or null when the viewer goes back to the followed one */
+  onPick?: (version: number | null) => void;
+}) {
   const client = useQueryClient();
   const mockups = useMockups(taskKey);
   const workflow = useWorkflow(taskKey);
@@ -30,7 +50,7 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
   // null follows the newest version; `seen` is the newest version when the viewer picked an older one
   const [viewing, setViewing] = useState<{ version: number; seen: number } | null>(null);
   const [compare, setCompare] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState("");
+  const [comment, setComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -39,9 +59,12 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
   if (list.length === 0) return null;
 
   const newest = list[list.length - 1];
-  const shown = (viewing && list.find((m) => m.version === viewing.version)) || newest;
+  const followed = (follow !== undefined && list.find((m) => m.version === follow)) || newest;
+  const shown = onPick
+    ? (picked != null && list.find((m) => m.version === picked)) || followed
+    : (viewing && list.find((m) => m.version === viewing.version)) || followed;
   const other = compare !== null ? list.find((m) => m.version === compare && m.version !== shown.version) : undefined;
-  const ready = viewing && newest.version > viewing.seen ? newest : undefined;
+  const ready = !onPick && viewing && followed.version > viewing.seen ? followed : undefined;
 
   const wf = workflow.data;
   const canAct = wf?.can_act === true && !disabled;
@@ -51,7 +74,8 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
   const linked = pending?.mockup_id ? list.find((m) => m.id === pending.mockup_id) : undefined;
 
   const pick = (version: number) => {
-    setViewing(version === newest.version ? null : { version, seen: newest.version });
+    if (onPick) onPick(version === followed.version ? null : version);
+    else setViewing(version === followed.version ? null : { version, seen: followed.version });
     setError(null);
   };
 
@@ -75,17 +99,17 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
 
   const sendFeedback = () => {
     if (busy) return;
-    const text = feedback.trim();
+    const text = comment.trim();
     if (!text) {
       setError("Add a comment explaining what should change.");
       return;
     }
     if (asking) {
-      void act(() => api(`/api/tasks/${taskKey}/questions/${wf!.open_question_id}/answer`, { method: "POST", json: { text } }), () => setFeedback(""));
+      void act(() => api(`/api/tasks/${taskKey}/questions/${wf!.open_question_id}/answer`, { method: "POST", json: { text } }), () => setComment(""));
     } else if (awaitingDesign) {
       void act(
         () => api(`/api/tasks/${taskKey}/documents/design/${pending!.version}/decision`, { method: "POST", json: { approve: false, comment: text } }),
-        () => setFeedback(""),
+        () => setComment(""),
       );
     }
   };
@@ -157,7 +181,7 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
         ))}
       {linked && awaitingDesign && shown.version < linked.version && <p className="text-xs text-muted-foreground">Older version</p>}
 
-      {canAct && (
+      {feedback && canAct && (
         <div className="space-y-2">
           <label className="block space-y-1 text-xs text-muted-foreground">
             Feedback
@@ -166,9 +190,9 @@ export function MockupPanel({ taskKey, disabled = false }: { taskKey: string; di
               rows={3}
               maxLength={MAX_FEEDBACK}
               className={FIELD}
-              value={feedback}
+              value={comment}
               disabled={!asking && !awaitingDesign}
-              onChange={(e) => setFeedback(e.target.value)}
+              onChange={(e) => setComment(e.target.value)}
               onKeyDown={(e) => {
                 if (!isSendShortcut(e)) return;
                 e.preventDefault();

@@ -168,6 +168,12 @@ cd frontend && megoocolab-runner services run e2e -- npx playwright test e2e/git
 cd frontend && megoocolab-runner services run e2e -- npx playwright test e2e/mockups.spec.ts
 ```
 
+`frontend/e2e/chat-mockups.spec.ts` covers mockups in a freestyle chat on the same stack (it also builds the runner and the fake agent). The agent's first mockup appears in the chat's thread, with the version switcher. The next one moves the mockup panel to its own row and leaves **View** on v1's row. A question mockup's click preselects a choice, and **Send answer** sends it. It creates the "Chat Mockups Team" team and the CHM project, so it needs a fresh stack. To run it:
+
+```bash
+cd frontend && megoocolab-runner services run e2e -- npx playwright test e2e/chat-mockups.spec.ts
+```
+
 ### Global search end-to-end test
 
 `frontend/e2e/search.spec.ts` covers global search on the same stack. It needs `MEILI_MASTER_KEY` (the `e2e` set has one); the stack's `meilisearch` service holds the index. Bea, a member of project SRA but not SRB, presses Ctrl+K and types "retyr": SRA-1 "Retry failed card payments" appears within seconds of its creation, and SRB-1 never does. Enter opens the task. "See all results" opens the results page, where ticking Tasks and To do keeps SRA-1. After the admin renames SRA-1, Bea's search finds the new title. In a short window, Bea presses ↓ to the last "Scrolling check" result and ↑ back, and each selected result is fully in view. It creates the "Search Team" and "Search Private" teams, a user and the SRA and SRB projects, so it needs a fresh stack. To run it:
