@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -82,6 +84,20 @@ func Remember(dir, repo, branch string, res Result) error {
 		_ = os.Remove(tmp)
 	}
 	return werr
+}
+
+// Forget removes what Remember stored for branch, once its worktree is gone.
+// A missing record is not an error. The old config keys are left alone (see
+// Recall).
+func Forget(dir, repo, branch string) error {
+	key, err := repoKey(repo)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(storePath(dir, key, branch)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // Recall reads what Remember stored for branch. With no usable entry it reads
