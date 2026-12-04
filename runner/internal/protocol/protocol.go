@@ -31,6 +31,7 @@ const (
 	TypeRunSteer       = "run_steer"
 	TypeRunSteerResult = "run_steer_result"
 	TypeRunsHeld       = "runs_held"
+	TypeWorktreesCheck = "worktrees_check"
 )
 
 // AgentAvailability is the server's AgentReport.
@@ -93,6 +94,10 @@ const CapabilityStageModel = "stagemodel/1"
 // CapabilityResume: the runner keeps its runs through a drop of up to welcome.grace_seconds, buffers their messages,
 // and lists them in runs_held on the next connection.
 const CapabilityResume = "resume/1"
+
+// CapabilityWorktrees: the runner answers worktrees_check with a pass, asking POST /api/runner/worktrees/check which
+// of its worktrees are released.
+const CapabilityWorktrees = "worktrees/1"
 
 // Outcomes of a run_steer.
 const (
@@ -349,6 +354,12 @@ type ConfigChanged struct {
 	Type string `json:"type"`
 }
 
+// WorktreesCheck tells the runner to run an inventory check of its worktrees now. It carries no data: the server's
+// answer to the check is the only source of truth.
+type WorktreesCheck struct {
+	Type string `json:"type"`
+}
+
 // NewHello builds a hello with non-nil lists (the server rejects null).
 func NewHello(version, os, arch string, agents []AgentAvailability) Hello {
 	out := make([]AgentAvailability, len(agents))
@@ -358,7 +369,7 @@ func NewHello(version, os, arch string, agents []AgentAvailability) Hello {
 		}
 		out[i] = a
 	}
-	return Hello{Type: TypeHello, RunnerVersion: version, OS: os, Arch: arch, Agents: out, Capabilities: []string{CapabilityWorkflow, CapabilityBranch, CapabilityModel, CapabilitySteer, CapabilityTools, CapabilityOmp, CapabilityImages, CapabilityDrafts, CapabilitySecrets, CapabilityCrons, CapabilityStageModel, CapabilityResume}}
+	return Hello{Type: TypeHello, RunnerVersion: version, OS: os, Arch: arch, Agents: out, Capabilities: []string{CapabilityWorkflow, CapabilityBranch, CapabilityModel, CapabilitySteer, CapabilityTools, CapabilityOmp, CapabilityImages, CapabilityDrafts, CapabilitySecrets, CapabilityCrons, CapabilityStageModel, CapabilityResume, CapabilityWorktrees}}
 }
 
 // NewHeartbeat builds a heartbeat.
