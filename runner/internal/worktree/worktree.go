@@ -85,14 +85,10 @@ func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, t
 	if out, e := git(repo, "rev-parse", "--is-inside-work-tree"); e != nil || out != "true" {
 		return "", "", false, fmt.Errorf("worktree: %q is not a git work tree", repo)
 	}
-	if !safeID.MatchString(taskKey) || !safeID.MatchString(agentID) {
-		return "", "", false, fmt.Errorf("worktree: unsafe agent id or task key")
+	if path, err = PathFor(cacheRoot, agentID, taskKey); err != nil {
+		return "", "", false, err
 	}
 	branch = "megoo/" + taskKey + "-" + Slug(title)
-	path = filepath.Join(cacheRoot, "worktrees", agentID, taskKey)
-	if rel, e := filepath.Rel(filepath.Join(cacheRoot, "worktrees"), path); e != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", "", false, fmt.Errorf("worktree: path escapes the worktree root")
-	}
 	unlock, err := lockPath(ctx, path)
 	if err != nil {
 		return "", "", false, fmt.Errorf("worktree: %w", err)
