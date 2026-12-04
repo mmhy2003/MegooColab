@@ -4,11 +4,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ImageAttach, ImageDropZone } from "@/components/images/ImageAttach";
-import { Button } from "@/components/ui/Button";
+import { SendButton } from "@/components/ui/SendButton";
 import { api } from "@/lib/api";
 import { intentText, type Chat } from "@/lib/chats";
 import { errorMessage } from "@/lib/errors";
 import { useImageDraft } from "@/lib/images";
+import { submitOnSendShortcut } from "@/lib/keys";
 
 /** The chat's message box. What a message does depends on what the chat waits for (an answer, changes to the
  * design or plan, a word to the working agent, a new round); the line under the box says which. */
@@ -25,8 +26,9 @@ export function ChatComposer({ chat, agentRunning }: { chat: Chat; agentRunning:
     return <p className="py-3 text-center text-sm text-muted-foreground">{ended}</p>;
   }
   const agent = chat.agent?.name ?? "the agent";
+  const canSend = !busy && !!body.trim() && !images.uploading;
   const send = async () => {
-    if (!body.trim() || images.uploading) return;
+    if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
@@ -59,9 +61,7 @@ export function ChatComposer({ chat, agentRunning }: { chat: Chat; agentRunning:
           placeholder={`Message ${agent}…`}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
-          }}
+          onKeyDown={submitOnSendShortcut}
           // a phone starts it at two lines and lets it grow with the text, up to about five
           className="block min-h-20 w-full rounded border border-line bg-surface-2 p-2 text-sm max-md:max-h-32 max-md:min-h-[3.25rem] max-md:[field-sizing:content]"
         />
@@ -71,9 +71,9 @@ export function ChatComposer({ chat, agentRunning }: { chat: Chat; agentRunning:
         <ImageAttach draft={images} compact />
         <div className="flex min-w-0 items-center gap-3 max-md:flex-1 md:mt-2">
           <p className="min-w-0 text-xs text-muted-foreground max-md:truncate">{intentText(chat, agentRunning)}</p>
-          <Button type="submit" className="ml-auto shrink-0" disabled={busy || !body.trim() || images.uploading}>
+          <SendButton type="submit" className="ml-auto shrink-0" disabled={!canSend}>
             Send
-          </Button>
+          </SendButton>
         </div>
       </div>
       {error && <p role="alert" className="text-sm text-pink">{error}</p>}

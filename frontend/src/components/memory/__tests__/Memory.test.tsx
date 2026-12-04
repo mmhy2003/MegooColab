@@ -111,6 +111,65 @@ describe("AskMemory", () => {
     const call = fetchMock.mock.calls.find(([u]) => u === "/api/memory/ask")! as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toEqual({ question: "q?", project_key: "PAY" });
   });
+
+  function stubAsk({ hang = false } = {}) {
+    sessionStorage.clear();
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) => {
+      if (url === "/api/memory/ask") {
+        if (hang) return new Promise<Response>(() => {});
+        return json({ answer_md: "x", cited: [] });
+      }
+      return json([]);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const asks = () =>
+      fetchMock.mock.calls
+        .filter(([u, init]) => u === "/api/memory/ask" && init?.method === "POST")
+        .map(([, init]) => JSON.parse(init!.body as string).question);
+    return { asks };
+  }
+
+  it("the Ask button holds the send keycap", () => {
+    stubAsk();
+    wrap(<AskMemory />);
+    expect(screen.getByRole("button", { name: "Ask" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["⌘", { metaKey: true }],
+  ])("%s+Enter in the question asks once", async (_name, mods) => {
+    const { asks } = stubAsk();
+    wrap(<AskMemory />);
+    const box = screen.getByLabelText("Question");
+    fireEvent.change(box, { target: { value: "What is Payments aiming for?" } });
+    fireEvent.keyDown(box, { key: "Enter", ...mods });
+    await waitFor(() => expect(asks()).toEqual(["What is Payments aiming for?"]));
+  });
+
+  it("plain Enter, or the shortcut on an empty question, asks nothing", async () => {
+    const { asks } = stubAsk();
+    wrap(<AskMemory />);
+    const box = screen.getByLabelText("Question");
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.change(box, { target: { value: "What is Payments aiming for?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asks()).toEqual([]);
+  });
+
+  it("Ctrl+Enter twice while asking asks once", async () => {
+    const { asks } = stubAsk({ hang: true });
+    wrap(<AskMemory />);
+    const box = screen.getByLabelText("Question");
+    fireEvent.change(box, { target: { value: "What is Payments aiming for?" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asks()).toHaveLength(1);
+    sessionStorage.clear();
+  });
 });
 
 describe("ConclusionItem", () => {

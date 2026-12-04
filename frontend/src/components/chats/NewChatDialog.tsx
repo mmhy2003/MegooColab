@@ -9,11 +9,13 @@ import { ImageAttach, ImageDropZone } from "@/components/images/ImageAttach";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
+import { SendButton } from "@/components/ui/SendButton";
 import { useProjectAgents } from "@/lib/agents";
 import { api } from "@/lib/api";
 import type { Chat } from "@/lib/chats";
 import { errorMessage } from "@/lib/errors";
 import { useImageDraft } from "@/lib/images";
+import { submitOnSendShortcut } from "@/lib/keys";
 import { useProjects } from "@/lib/project";
 
 const MODE_KEY = "megoo.newChatMode";
@@ -55,8 +57,10 @@ export function NewChatDialog({ open, onClose, projectKey }: { open: boolean; on
   const usable = (agents.data ?? []).filter((a) => a.can_use);
   // whether the chosen agent can be sent images is known only to the server: it says so when it can't
   const images = useImageDraft();
+  const canSend = !busy && !!project && !!message.trim() && !images.uploading;
 
   const submit = async () => {
+    if (!canSend) return;
     setBusy(true);
     setError(null);
     try {
@@ -138,6 +142,7 @@ export function NewChatDialog({ open, onClose, projectKey }: { open: boolean; on
               id="new-chat-message"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={submitOnSendShortcut}
               placeholder="What should the agent do? For example: the login page throws on an empty email, fix it."
               className="block min-h-28 w-full rounded border border-line bg-surface-2 p-2 text-sm"
             />
@@ -147,7 +152,7 @@ export function NewChatDialog({ open, onClose, projectKey }: { open: boolean; on
         {error && <p role="alert" className="text-sm text-pink">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={busy || !project || !message.trim() || images.uploading}>Start chat</Button>
+          <SendButton type="submit" disabled={!canSend}>Start chat</SendButton>
         </div>
       </form>
     </Dialog>

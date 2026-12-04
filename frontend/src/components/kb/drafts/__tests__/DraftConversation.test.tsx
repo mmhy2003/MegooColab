@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DraftConversation } from "@/components/kb/drafts/DraftConversation";
 import type { KbDraft } from "@/lib/kbDrafts";
@@ -18,12 +18,12 @@ function draft(count: number): KbDraft {
   } as unknown as KbDraft;
 }
 
-function view(d: KbDraft) {
+function view(d: KbDraft, { onSend = async () => true, editing = false }: { onSend?: (text: string) => Promise<boolean>; editing?: boolean } = {}) {
   return (
     <QueryClientProvider client={new QueryClient()}>
       <DraftConversation
-        draft={d} target={null} pickAgent={false}
-        onClearTarget={() => {}} onSend={async () => true} onStop={() => {}} onAgent={() => {}}
+        draft={d} target={null} pickAgent={false} editing={editing}
+        onClearTarget={() => {}} onSend={onSend} onStop={() => {}} onAgent={() => {}}
       />
     </QueryClientProvider>
   );
@@ -60,5 +60,57 @@ describe("DraftConversation", () => {
     expect(list.className).toMatch(/\blg:overflow-y-auto\b/);
     expect(list.className).toMatch(/\blg:flex-1\b/);
     expect(list.compareDocumentPosition(screen.getByLabelText("Your request")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  describe("the send shortcut", () => {
+    const request = () => screen.getByLabelText("Your request");
+    const type = (value: string) => fireEvent.change(request(), { target: { value } });
+
+    it("shows the keycap in the Send button", () => {
+      render(view(draft(0)));
+      expect(screen.getByRole("button", { name: "Send" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    });
+
+    it.each([
+      ["Ctrl", { ctrlKey: true }],
+      ["⌘", { metaKey: true }],
+    ])("%s+Enter sends the request once", (_, mod) => {
+      const onSend = vi.fn(async () => true);
+      render(view(draft(0), { onSend }));
+      type("Shorten the intro");
+      fireEvent.keyDown(request(), { key: "Enter", ...mod });
+      expect(onSend).toHaveBeenCalledTimes(1);
+      expect(onSend).toHaveBeenCalledWith("Shorten the intro");
+    });
+
+    it("plain Enter doesn't send", () => {
+      const onSend = vi.fn(async () => true);
+      render(view(draft(0), { onSend }));
+      type("Shorten the intro");
+      fireEvent.keyDown(request(), { key: "Enter" });
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["the agent is writing", { ...draft(0), state: "writing" } as KbDraft, false, "Shorten the intro"],
+      ["the editor is open", draft(0), true, "Shorten the intro"],
+      ["the request is empty", draft(0), false, "   "],
+      ["the draft has no agent", { ...draft(0), agent: null } as unknown as KbDraft, false, "Shorten the intro"],
+    ])("sends nothing while %s", (_, d, editing, value) => {
+      const onSend = vi.fn(async () => true);
+      render(view(d, { onSend, editing }));
+      type(value);
+      fireEvent.keyDown(request(), { key: "Enter", ctrlKey: true });
+      expect(onSend).not.toHaveBeenCalled();
+    });
+
+    it("a second press while sending doesn't send again", () => {
+      const onSend = vi.fn(() => new Promise<boolean>(() => {}));
+      render(view(draft(0), { onSend }));
+      type("Shorten the intro");
+      fireEvent.keyDown(request(), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(request(), { key: "Enter", ctrlKey: true });
+      expect(onSend).toHaveBeenCalledTimes(1);
+    });
   });
 });

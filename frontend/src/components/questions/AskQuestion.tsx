@@ -2,13 +2,14 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
-import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { SendButton } from "@/components/ui/SendButton";
 import { PROGRAM_LABEL } from "@/lib/agents";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
+import { isSendShortcut, submitOnSendShortcut } from "@/lib/keys";
 import {
   type AskQuestionOut,
   type QuestionSuggestion,
@@ -145,12 +146,23 @@ export function AskQuestion({ taskKey, onAsked }: { taskKey?: string; onAsked?: 
       onAsked?.(out.question.id);
     });
 
+  const canCheck = !busy && !!project && !!body.trim();
+  const canAsk = !busy;
+  // before the check the shortcut checks (the form's submit); once the suggestions show, it asks
+  const onSendShortcut = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions === null) return submitOnSendShortcut(e);
+    if (!isSendShortcut(e)) return;
+    e.preventDefault();
+    if (canAsk) void ask();
+  };
+
   return (
     <section className="card space-y-3 p-4" aria-label="Ask a project">
       <form
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!canCheck) return;
           void check();
         }}
       >
@@ -197,6 +209,7 @@ export function AskQuestion({ taskKey, onAsked }: { taskKey?: string; onAsked?: 
               setBody(e.target.value);
               setSuggestions(null);
             }}
+            onKeyDown={onSendShortcut}
           />
         </div>
         <div className="flex flex-col gap-1">
@@ -211,12 +224,13 @@ export function AskQuestion({ taskKey, onAsked }: { taskKey?: string; onAsked?: 
             className={FIELD}
             value={context}
             onChange={(e) => setContext(e.target.value)}
+            onKeyDown={onSendShortcut}
           />
         </div>
         {suggestions === null && (
-          <Button type="submit" disabled={busy || !project || !body.trim()}>
+          <SendButton type="submit" disabled={!canCheck}>
             Check for existing answers
-          </Button>
+          </SendButton>
         )}
       </form>
       {suggestions !== null && (
@@ -237,9 +251,9 @@ export function AskQuestion({ taskKey, onAsked }: { taskKey?: string; onAsked?: 
               </ul>
             </>
           )}
-          <Button onClick={() => void ask()} disabled={busy}>
+          <SendButton onClick={() => void ask()} disabled={!canAsk}>
             Ask anyway
-          </Button>
+          </SendButton>
         </div>
       )}
       {error && (
