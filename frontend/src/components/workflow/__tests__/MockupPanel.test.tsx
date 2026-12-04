@@ -32,7 +32,7 @@ type State = {
   hang?: boolean;
 };
 
-function setup(state: State) {
+function setup(state: State, props: Partial<React.ComponentProps<typeof MockupPanel>> = {}) {
   const workflow = { can_act: true, status: "running", needs: null, open_question_id: null, steps: [], documents: [], ...state.workflow };
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
@@ -47,13 +47,14 @@ function setup(state: State) {
   });
   vi.stubGlobal("fetch", fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const panel = (p: typeof props) => (
     <QueryClientProvider client={client}>
-      <MockupPanel taskKey="PAY-1" />
-    </QueryClientProvider>,
+      <MockupPanel taskKey="PAY-1" {...p} />
+    </QueryClientProvider>
   );
+  const { rerender } = render(panel(props));
   const posts = () => fetchMock.mock.calls.filter(([, i]) => i?.method === "POST").map(([u, i]) => [u, JSON.parse(String(i!.body))]);
-  return { client, fetchMock, posts };
+  return { client, fetchMock, posts, rerender: (p: typeof props) => rerender(panel(p)) };
 }
 
 afterEach(() => {
@@ -244,6 +245,39 @@ describe("MockupPanel", () => {
     await waitFor(() => expect(posts()).toHaveLength(1));
     await new Promise((r) => setTimeout(r, 20));
     expect(posts()).toHaveLength(1);
+  });
+
+  it("feedback={false} draws no Feedback box", async () => {
+    setup({ mockups: [mockup(1)], workflow: { needs: "question", open_question_id: "q1" } }, { feedback: false });
+    await screen.findByTitle("Mockup v1: Layout 1");
+    expect(screen.queryByRole("textbox", { name: "Feedback" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull();
+    expect(screen.queryByText(/You can reply when it asks/)).toBeNull();
+  });
+
+  it("follow opens on that version, and the count still says the newest", async () => {
+    setup({ mockups: [mockup(1), mockup(2), mockup(3)] }, { follow: 2 });
+    expect(await screen.findByTitle("Mockup v2: Layout 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "v2" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("v2 of 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "v3" }));
+    expect(screen.getByRole("button", { name: "v3" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /is ready/ })).toBeNull();
+  });
+
+  it("picked and onPick: the parent holds the version", async () => {
+    const onPick = vi.fn();
+    const { rerender } = setup({ mockups: [mockup(1), mockup(2)] }, { follow: 2, picked: 1, onPick });
+    expect(await screen.findByTitle("Mockup v1: Layout 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "v1" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "v2" }));
+    expect(onPick).toHaveBeenLastCalledWith(null);
+    // the parent still says v1 until it rerenders
+    expect(screen.getByRole("button", { name: "v1" })).toHaveAttribute("aria-pressed", "true");
+    rerender({ follow: 2, picked: null, onPick });
+    expect(screen.getByRole("button", { name: "v2" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "v1" }));
+    expect(onPick).toHaveBeenLastCalledWith(1);
   });
 
   it("renders nothing without mockups", async () => {
