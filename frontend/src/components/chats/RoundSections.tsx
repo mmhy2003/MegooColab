@@ -27,7 +27,8 @@ import { useMockups, useRunRecords, useWorkflow } from "@/lib/workflow";
  * description, then its subtasks, mockups, design, plan, decisions, questions to other projects and attachments, and
  * last the conversation itself. The latest round shows every part, as a task does; an earlier one only those with
  * something in them, so a long chat stays short. Subtasks are the agent's plan steps: they open, but none is added
- * here. */
+ * here. In a freestyle chat the newest shown mockup's panel is in the conversation, in that mockup's row, and has no
+ * Feedback (MC-290). */
 export function RoundSections({ chat, round, latest }: { chat: Chat; round: ChatRound; latest: boolean }) {
   const router = useRouter();
   const client = useQueryClient();
@@ -56,6 +57,14 @@ export function RoundSections({ chat, round, latest }: { chat: Chat; round: Chat
   const files = attachments.data ?? [];
   // every part on the latest round; only the ones with something in them on an earlier one
   const shows = (has: boolean) => latest || has;
+  const freestyle = chat.mode === "freestyle";
+  // the followed version: the newest shown mockup; a question mockup is drawn in its question card (MC-290)
+  const followed = [...(mockups.data ?? [])].reverse().find((m) => !m.from_question);
+  const rowLoaded =
+    !!followed && (activity.data ?? []).some((i) => i.kind === "mockup.shown" && i.data?.version === followed.version);
+  const inThread = freestyle && rowLoaded;
+  // while the activity loads, a freestyle chat draws no top section, so the panel doesn't flash there
+  const topSection = freestyle ? !!followed && activity.data !== undefined && !rowLoaded : (mockups.data?.length ?? 0) > 0;
   const run = async (fn: () => Promise<unknown>) => {
     setError(null);
     try {
@@ -86,9 +95,9 @@ export function RoundSections({ chat, round, latest }: { chat: Chat; round: Chat
           />
         </Section>
       )}
-      {(mockups.data?.length ?? 0) > 0 && (
+      {topSection && (
         <Section id={latest ? "mockups" : undefined} title="Mockups">
-          <MockupPanel taskKey={key} disabled={closed} />
+          <MockupPanel taskKey={key} disabled={closed} {...(freestyle ? { feedback: false, follow: followed!.version } : {})} />
         </Section>
       )}
       {(["design", "plan"] as const).map(
@@ -133,6 +142,7 @@ export function RoundSections({ chat, round, latest }: { chat: Chat; round: Chat
           taskKey={key}
           canAct={workflow.data?.can_act === true && chat.status === "open"}
           readOnly={readOnly}
+          mockupPanel={inThread ? followed!.version : undefined}
         />
       </Section>
     </div>

@@ -536,8 +536,71 @@ describe("ActivityThread workflow events", () => {
     expect(screen.getByText(/withdrawn/)).toBeInTheDocument();
   });
 
+  describe("the mockup panel in a chat's thread", () => {
+    const m = (v: number) => ({ id: `m${v}`, version: v, title: `Layout ${v}`, choices: [], created_at: "2026-10-25T10:00:00Z", from_question: false });
+    const shown = (v: number) => ev(`m${v}`, "mockup.shown", { version: v, title: `Layout ${v}` });
+    const state = { mockups: [m(1), m(2)] };
+    const stubFetch = () =>
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+        const body = url.endsWith("/api/tasks/PAY-1/mockups")
+          ? state.mockups
+          : url.endsWith("/workflow")
+            ? { can_act: true, needs: null, open_question_id: null, documents: [], steps: [] }
+            : [];
+        return new Response(JSON.stringify(body), { status: 200 });
+      }));
+    const renderThread = (list: ActivityItem[], mockupPanel?: number) => {
+      stubFetch();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const thread = (l: ActivityItem[], p?: number) => (
+        <QueryClientProvider client={client}>
+          <ActivityThread items={l} taskKey="PAY-1" mockupPanel={p} {...names} />
+        </QueryClientProvider>
+      );
+      const { rerender } = render(thread(list, mockupPanel));
+      return { rerender: (l: ActivityItem[], p?: number) => rerender(thread(l, p)) };
+    };
+
+    const scrollIntoView = Element.prototype.scrollIntoView;
+    afterEach(() => {
+      state.mockups = [m(1), m(2)];
+      Element.prototype.scrollIntoView = scrollIntoView;
+      vi.unstubAllGlobals();
+    });
+
+    it("with mockupPanel, the newest shown mockup's row carries the panel and older rows have View", async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      renderThread([shown(1), shown(2)], 2);
+      const [first, second] = screen.getAllByRole("listitem");
+      const group = await within(second).findByRole("group", { name: "Mockup versions" });
+      expect(within(group).getByRole("button", { name: "v2" })).toHaveAttribute("aria-pressed", "true");
+      expect(within(first).queryByRole("group", { name: "Mockup versions" })).toBeNull();
+      fireEvent.click(within(first).getByRole("button", { name: "View mockup v1" }));
+      expect(await within(group).findByRole("button", { name: "v1", pressed: true })).toBeInTheDocument();
+      expect(scroll).toHaveBeenCalled();
+    });
+
+    it("without mockupPanel the rows are as today", () => {
+      renderThread([shown(1), shown(2)]);
+      expect(screen.queryByRole("group", { name: "Mockup versions" })).toBeNull();
+      expect(screen.queryByRole("button", { name: /View mockup/ })).toBeNull();
+      expect(screen.getAllByRole("listitem")[0].textContent).toContain("Mockup v1 shown: Layout 1");
+    });
+
+    it("a new panel version drops the picked one", async () => {
+      const { rerender } = renderThread([shown(1), shown(2)], 2);
+      await screen.findByRole("group", { name: "Mockup versions" });
+      fireEvent.click(screen.getByRole("button", { name: "View mockup v1" }));
+      expect(await screen.findByRole("button", { name: "v1", pressed: true })).toBeInTheDocument();
+      state.mockups = [m(1), m(2), m(3)];
+      rerender([shown(1), shown(2), shown(3)], 3);
+      expect(await screen.findByRole("button", { name: "v3", pressed: true })).toBeInTheDocument();
+    });
+  });
+
   describe("messages for the agent", () => {
-    const message = (to_agent: ActivityItem["to_agent"]): ActivityItem[] => [
+    const message =(to_agent: ActivityItem["to_agent"]): ActivityItem[] => [
       { type: "comment", id: "m1", at: "2026-10-22T10:05:00Z", actor: { ...actor, name: "Mo" }, body_md: "Use RetryPolicy", edited_at: null, to_agent },
     ];
     const base = { agent_id: "a1", agent_name: "laptop-claude", stage: null, error: null, delivered_at: null };

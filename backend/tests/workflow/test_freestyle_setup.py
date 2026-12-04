@@ -16,10 +16,10 @@ def test_freestyle_role_writes_and_resumes():
 
 
 def test_freestyle_tools():
-    for tool in ("ask_human", "record_decision", "record_tests"):
+    for tool in ("ask_human", "record_decision", "record_tests", "show_mockup"):
         assert RunRole.freestyle in TOOL_ROLES[tool]
     for tool in ("submit_design", "submit_plan", "complete_step", "submit_review", "report_finish",
-                 "report_pr_fix", "submit_pr_review", "show_mockup"):
+                 "report_pr_fix", "submit_pr_review"):
         assert RunRole.freestyle not in TOOL_ROLES[tool]
     assert RunRole.freestyle in KB_TOOL_ROLES["kb_write"]
 
