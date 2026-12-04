@@ -9,11 +9,13 @@ import {
   MessageSquare,
 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { ImageGallery } from "@/components/images/ImageGallery";
 import { Avatar } from "@/components/ui/Avatar";
 import { Markdown } from "@/components/ui/Markdown";
 import { ThreadCard } from "@/components/task/ThreadCard";
+import { MockupPanel } from "@/components/workflow/MockupPanel";
 import { QuestionCard } from "@/components/workflow/QuestionCard";
 import { ReviewResult } from "@/components/workflow/ReviewFindings";
 import { stateText } from "@/lib/agentMessages";
@@ -449,6 +451,7 @@ export function ActivityThread({
   canAct = false,
   readOnly = false,
   onAnswered,
+  mockupPanel,
 }: {
   items: ActivityItem[];
   hasMore?: boolean;
@@ -459,7 +462,14 @@ export function ActivityThread({
   readOnly?: boolean;
   /** an answer was attempted: refetch what the thread shows */
   onAnswered?: () => void;
+  /** the version whose mockup.shown row carries the mockup panel (a freestyle chat, MC-290) */
+  mockupPanel?: number;
 } & Names) {
+  // the version picked in the panel, kept for the panel version it was picked under: a new one drops it
+  const [pickedFor, setPickedFor] = useState<{ panel: number; version: number } | null>(null);
+  const picked = mockupPanel !== undefined && pickedFor?.panel === mockupPanel ? pickedFor.version : null;
+  const pickVersion = (v: number | null) =>
+    setPickedFor(v === null || mockupPanel === undefined ? null : { panel: mockupPanel, version: v });
   return (
     <>
     {hasMore && onLoadEarlier && (
@@ -568,6 +578,32 @@ export function ActivityThread({
           return (
             <EventRow key={item.id} at={item.at} lead={actor} text="">
               {boardChange(data)}
+            </EventRow>
+          );
+        }
+        if (mockupPanel !== undefined && kind === "mockup.shown") {
+          const v = num(data.version);
+          const text = describeEvent(kind, data, { columnNames, userNames, agentNames }, !!item.actor);
+          if (v === mockupPanel) {
+            return (
+              <EventRow key={item.id} at={item.at} text={text} lead={null}
+                below={
+                  <div id="chat-mockup-panel" data-mockup-panel className="mt-2">
+                    <MockupPanel taskKey={taskKey} feedback={false} follow={mockupPanel} picked={picked} onPick={pickVersion} />
+                  </div>
+                } />
+            );
+          }
+          return (
+            <EventRow key={item.id} at={item.at} text={text} lead={null}>
+              {" "}
+              <button type="button" className="ml-1 text-cyan-ink underline" aria-label={`View mockup v${v}`}
+                onClick={() => {
+                  pickVersion(v);
+                  document.getElementById("chat-mockup-panel")?.scrollIntoView?.({ block: "nearest" });
+                }}>
+                View
+              </button>
             </EventRow>
           );
         }
