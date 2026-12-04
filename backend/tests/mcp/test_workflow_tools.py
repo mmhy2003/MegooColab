@@ -80,7 +80,7 @@ ALLOWED = {
     "submit_review": {"step_review", "final_review"},
     "report_finish": {"finish"},
     "report_test_failures": {"finish"},
-    "show_mockup": {"brainstorm"},
+    "show_mockup": {"brainstorm", "freestyle"},
     "record_decision": {"implement", "step_fix", "final_fix", "finish", "pr_fix", "freestyle"},
     "record_tests": {"implement", "step_fix", "final_fix", "finish", "pr_fix", "freestyle"},
     "report_pr_fix": {"pr_fix"},
