@@ -65,11 +65,16 @@ type Manager struct {
 	ServerURL  string
 	Token      string
 	HTTPClient *http.Client // default: one with a 60 s timeout per image
+	// Automatic passes over the worktrees (after each connection's first welcome, on worktrees_check, daily).
+	WorktreesAuto     bool
+	WorktreeRetention time.Duration
+	PassWorktrees     func(context.Context) // default m.passWorktrees
 
 	send      func(any) error
 	out       *outbox // a run's messages that wait for the next connection
 	cacheRoot string
-	toolsMu   sync.Mutex // one Tool Hub job (push, scan, drift check) at a time
+	toolsMu   sync.Mutex    // one Tool Hub job (push, scan, drift check) at a time
+	wtKick    chan struct{} // a pass asked for; capacity 1
 
 	mu       sync.Mutex
 	agents   map[string]protocol.WelcomeAgent
@@ -88,13 +93,18 @@ type Manager struct {
 	// holdTimer stops the held runs when no welcome comes within the grace period; holdID tells a stale one apart.
 	holdTimer *time.Timer
 	holdID    int
-	wg        sync.WaitGroup
+	// wtWelcomed is the connection whose welcome last asked for a pass; keptWhy is each kept worktree's last
+	// logged reason, by path; wtErr is the last pass's server error, logged once.
+	wtWelcomed int
+	keptWhy    map[string]string
+	wtErr      string
+	wg         sync.WaitGroup
 }
 
 // New builds a manager. send writes a message to the server (conn.Client.Send).
 func New(send func(any) error, cacheRoot string) *Manager {
 	gitstate.SetHooksDir(filepath.Join(cacheRoot, "empty-hooks"))
-	return &Manager{
+	m := &Manager{
 		LookPath:    exec.LookPath,
 		RunVersion:  runVersion,
 		Kill:        killTree,
@@ -112,7 +122,11 @@ func New(send func(any) error, cacheRoot string) *Manager {
 		reported:    map[string]string{},
 		versions:    map[string]string{},
 		starts:      loadStarts(filepath.Join(cacheRoot, "model-starts.json")),
+		wtKick:      make(chan struct{}, 1),
+		keptWhy:     map[string]string{},
 	}
+	m.PassWorktrees = m.passWorktrees
+	return m
 }
 
 func runVersion(path string) (string, error) {
@@ -293,6 +307,9 @@ func (m *Manager) Serve(ctx context.Context, c *conn.Client) error {
 	go func() { done <- c.Run(ctx) }()
 	go m.sweepDrafts(ctx)
 	go m.sweepServices(ctx)
+	if m.WorktreesAuto {
+		go m.sweepWorktrees(ctx)
+	}
 	for env := range c.Messages() {
 		m.Dispatch(ctx, env)
 	}
@@ -312,7 +329,16 @@ func (m *Manager) Dispatch(ctx context.Context, env protocol.Envelope) {
 			m.HandleWelcome(w)
 			m.resume(env.Conn, w)
 			m.toolsJob(m.sendDrift)
+			m.mu.Lock()
+			first := env.Conn != m.wtWelcomed
+			m.wtWelcomed = env.Conn
+			m.mu.Unlock()
+			if first {
+				m.kickWorktrees()
+			}
 		}
+	case protocol.TypeWorktreesCheck:
+		m.kickWorktrees()
 	case protocol.TypeToolsPush:
 		var p protocol.ToolsPush
 		if env.Into(&p) == nil {
