@@ -10,10 +10,10 @@ import (
 )
 
 // Remove removes the worktree at path of task key, then deletes each local branch megoo/<key>-* that no worktree
-// needs and whose tip is safe. A branch stays while some worktree has it checked out, and every branch stays while
+// needs and whose tip is safe (by Prover.Safe, with the server's merged pull request heads). A branch stays while some worktree has it checked out, and every branch stays while
 // another worktree of the key is left under Root(cacheRoot). deleted lists the branches it deleted; a branch it kept
 // is written to logw with the reason. The error says the folder could not be removed.
-func Remove(ctx context.Context, repo, path, key, cacheRoot string, p *Prover, logw io.Writer) (deleted []string, err error) {
+func Remove(ctx context.Context, repo, path, key, cacheRoot string, p *Prover, mergedHeads []string, logw io.Writer) (deleted []string, err error) {
 	if logw == nil {
 		logw = io.Discard
 	}
@@ -43,7 +43,7 @@ func Remove(ctx context.Context, repo, path, key, cacheRoot string, p *Prover, l
 			fmt.Fprintf(logw, "worktree: kept branch %s: %v\n", b, err)
 			continue
 		}
-		if why := p.Safe(ctx, repo, tip, prefix, nil); why != "" {
+		if why := p.Safe(ctx, repo, tip, prefix, mergedHeads); why != "" {
 			fmt.Fprintf(logw, "worktree: kept branch %s: %s\n", b, why)
 			continue
 		}
@@ -64,7 +64,10 @@ func worktreeUse(repo, path, key, cacheRoot string) (checkedOut map[string]bool,
 		return nil, false, err
 	}
 	checkedOut = map[string]bool{}
-	root, self := canon(Root(cacheRoot)), canon(path)
+	// git and cacheRoot can spell one folder differently (on Windows: 8.3 short names, drive case, slashes), so the
+	// root is matched by file identity rather than by its path
+	root, rootErr := os.Stat(Root(cacheRoot)) // no root, no other worktree under it
+	self := canon(path)
 	for _, block := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n\n") {
 		lines := strings.Split(strings.TrimSpace(block), "\n")
 		p, ok := strings.CutPrefix(lines[0], "worktree ")
@@ -76,10 +79,11 @@ func worktreeUse(repo, path, key, cacheRoot string) (checkedOut map[string]bool,
 				checkedOut[b] = true
 			}
 		}
-		if p = canon(p); p == self || filepath.Base(p) != key {
+		if p = filepath.Clean(filepath.FromSlash(p)); canon(p) == self || filepath.Base(p) != key {
 			continue
 		}
-		if rel, e := filepath.Rel(root, p); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// a worktree of the runner is <root>/<agent>/<key>
+		if fi, e := os.Stat(filepath.Dir(filepath.Dir(p))); e == nil && rootErr == nil && os.SameFile(fi, root) {
 			sibling = true
 		}
 	}

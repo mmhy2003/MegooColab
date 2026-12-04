@@ -31,7 +31,7 @@ func removeWorktree(t *testing.T) (repo, cacheRoot, path string) {
 
 func remove(t *testing.T, repo, path, cacheRoot string, logw *bytes.Buffer) []string {
 	t.Helper()
-	deleted, err := Remove(context.Background(), repo, path, "MC-1", cacheRoot, NewProver(), logw)
+	deleted, err := Remove(context.Background(), repo, path, "MC-1", cacheRoot, NewProver(), nil, logw)
 	if err != nil {
 		t.Fatalf("Remove: %v (log %q)", err, logw)
 	}

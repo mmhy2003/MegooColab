@@ -132,7 +132,7 @@ func (p *pass) interrupted(ctx context.Context, e worktree.Entry) bool {
 		p.decide(e, true, whyInterrupted)
 		return true
 	}
-	if why := p.finish(ctx, u, e, repo); why != "" {
+	if why := p.finish(ctx, u, e, repo, nil); why != "" {
 		p.decide(e, false, why)
 		return true
 	}
@@ -180,7 +180,7 @@ func (p *pass) judge(ctx context.Context, e worktree.Entry, a Answer) {
 		}
 		return
 	}
-	if why := p.finish(ctx, u, e, repo); why != "" {
+	if why := p.finish(ctx, u, e, repo, a.MergedHeads); why != "" {
 		p.decide(e, false, why)
 		return
 	}
@@ -189,8 +189,9 @@ func (p *pass) judge(ctx context.Context, e worktree.Entry, a Answer) {
 
 // finish removes the worktree whose use lock u holds: its service sets, its folder, its safe branches and their
 // branch-starts records, then the lock file and the agent's folder when empty. The worktree is marked first, so a
-// removal that stops part-way is finished by the next pass. It gives "" when done, else why it was kept.
-func (p *pass) finish(ctx context.Context, u *worktree.Use, e worktree.Entry, repo string) string {
+// removal that stops part-way is finished by the next pass. mergedHeads are the server's merged pull request heads,
+// which make a branch tip safe as they made the worktree's HEAD safe. It gives "" when done, else why it was kept.
+func (p *pass) finish(ctx context.Context, u *worktree.Use, e worktree.Entry, repo string, mergedHeads []string) string {
 	if repo == "" {
 		u.Release(false)
 		return "could not remove: no repository in its removing mark"
@@ -205,7 +206,7 @@ func (p *pass) finish(ctx context.Context, u *worktree.Use, e worktree.Entry, re
 	if err != nil {
 		fmt.Fprintf(p.o.Log, "worktrees: %s/%s: service sets: %v\n", e.AgentID, e.Key, err)
 	}
-	deleted, err := worktree.Remove(ctx, repo, e.Path, e.Key, p.o.CacheRoot, p.prover, p.o.Log)
+	deleted, err := worktree.Remove(ctx, repo, e.Path, e.Key, p.o.CacheRoot, p.prover, mergedHeads, p.o.Log)
 	if err != nil {
 		u.Release(false)
 		return "could not remove: " + strings.TrimPrefix(err.Error(), "could not remove: ")

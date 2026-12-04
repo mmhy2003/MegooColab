@@ -407,12 +407,22 @@ func TestPassRemovesAMergedHeadWhoseBranchIsGone(t *testing.T) {
 	head := runGit(t, f.path, "rev-parse", "HEAD")
 	runGit(t, f.repo, "fetch", "-q", "origin")
 	runGit(t, f.origin, "branch", "-D", branch)
+	starts := filepath.Join(f.cache, "branch-starts")
+	if err := startbranch.Remember(starts, f.repo, branch, startbranch.Result{StartBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
 	f.released("pr_merged", f.now.Add(-10*day), head)
 	if r := only(t, f, f.pass(t, f.options(7*day))); !r.Removed {
 		t.Fatalf("result = %+v, want removed", r)
 	}
 	if exists(f.path) {
 		t.Error("the folder is still there")
+	}
+	if hasBranch(f.repo, branch) {
+		t.Error("the local branch of the merged head is still there")
+	}
+	if _, ok := startbranch.Recall(starts, f.repo, branch); ok {
+		t.Error("the branch-starts record is still there")
 	}
 }
 
