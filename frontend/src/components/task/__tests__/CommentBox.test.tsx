@@ -278,4 +278,59 @@ describe("CommentBox", () => {
       expect(screen.getByText("Update the runner on laptop-claude's machine to send images.")).toBeInTheDocument();
     });
   });
+
+  describe("send shortcut", () => {
+    const box = () => screen.getByRole("textbox", { name: "Add a comment" }) as HTMLTextAreaElement;
+
+    it("the Comment button shows the keycap, and so does Send to agent", () => {
+      render(<CommentBox onSubmit={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Comment" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+      cleanup();
+      render(<CommentBox agent={{ id: "a1", name: "laptop-claude" }} canTellAgent agentByDefault onSubmit={vi.fn()} />);
+      expect(screen.getByRole("button", { name: "Send to agent" }).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    });
+
+    it.each([{ ctrlKey: true }, { metaKey: true }])("Enter with %o sends once", async (mod) => {
+      const onSubmit = vi.fn(async () => undefined);
+      render(<CommentBox onSubmit={onSubmit} />);
+      type(box(), "hi");
+      fireEvent.keyDown(box(), { key: "Enter", ...mod });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+      expect(onSubmit).toHaveBeenCalledWith("hi", false, []);
+    });
+
+    it("plain Enter doesn't send", () => {
+      const onSubmit = vi.fn(async () => undefined);
+      render(<CommentBox onSubmit={onSubmit} />);
+      type(box(), "hi");
+      fireEvent.keyDown(box(), { key: "Enter" });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("an empty box doesn't send", () => {
+      const onSubmit = vi.fn(async () => undefined);
+      render(<CommentBox onSubmit={onSubmit} />);
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+
+    it("a second press while sending doesn't send again", () => {
+      const onSubmit = vi.fn(() => new Promise<void>(() => {}));
+      render(<CommentBox onSubmit={onSubmit} />);
+      type(box(), "hi");
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      expect(onSubmit).toHaveBeenCalledOnce();
+    });
+
+    it("Enter while the mention list is open picks a mention, and doesn't send", async () => {
+      const onSubmit = vi.fn(async () => undefined);
+      render(<CommentBox users={[{ id: "u1", name: "Sara Kim" }]} onSubmit={onSubmit} />);
+      await userEvent.type(box(), "@Sa");
+      expect(screen.getByRole("listbox", { name: "Mention someone" })).toBeInTheDocument();
+      await userEvent.keyboard("{Enter}");
+      expect(box().value).toBe("@Sara Kim ");
+      expect(onSubmit).not.toHaveBeenCalled();
+    });
+  });
 });
