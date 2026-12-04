@@ -29,12 +29,14 @@ type State = {
   workflow?: Record<string, unknown>;
   documents?: ReturnType<typeof doc>[];
   decision?: Response;
+  hang?: boolean;
 };
 
 function setup(state: State) {
   const workflow = { can_act: true, status: "running", needs: null, open_question_id: null, steps: [], documents: [], ...state.workflow };
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
+      if (state.hang) return new Promise<Response>(() => {});
       if (url.endsWith("/decision") && state.decision) return state.decision.clone();
       return new Response("{}", { status: 200 });
     }
@@ -179,6 +181,69 @@ describe("MockupPanel", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Approve this version" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Someone already decided this version.");
+  });
+
+  const asking: State = { mockups: [mockup(1)], workflow: { status: "waiting_human", needs: "question", open_question_id: "q1" } };
+  const awaiting: State = {
+    mockups: [mockup(1)],
+    workflow: { status: "waiting_human", needs: "design_approval" },
+    documents: [doc(2, "submitted", "m1")],
+  };
+
+  it("shows the send keycap on Send feedback and Request changes, not on Approve", async () => {
+    setup(asking);
+    expect((await screen.findByRole("button", { name: "Send feedback" })).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    cleanup();
+    setup(awaiting);
+    expect((await screen.findByRole("button", { name: "Request changes" })).querySelector("kbd")).toHaveTextContent("Ctrl ↵");
+    expect(screen.getByRole("button", { name: "Approve this version" }).querySelector("kbd")).toBeNull();
+  });
+
+  it("Ctrl+Enter in the feedback answers the open question", async () => {
+    const { posts } = setup(asking);
+    const box = await screen.findByLabelText("Feedback");
+    fireEvent.change(box, { target: { value: "Bigger buttons" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(posts()).toEqual([["/api/tasks/PAY-1/questions/q1/answer", { text: "Bigger buttons" }]]));
+  });
+
+  it("⌘+Enter in the feedback requests changes to the design", async () => {
+    const { posts } = setup(awaiting);
+    await screen.findByRole("button", { name: "Request changes" });
+    const box = screen.getByLabelText("Feedback");
+    fireEvent.change(box, { target: { value: "Bigger buttons" } });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await waitFor(() =>
+      expect(posts()).toEqual([["/api/tasks/PAY-1/documents/design/2/decision", { approve: false, comment: "Bigger buttons" }]]),
+    );
+  });
+
+  it("Ctrl+Enter on empty feedback asks for a comment and sends nothing", async () => {
+    const { posts } = setup(awaiting);
+    await screen.findByRole("button", { name: "Request changes" });
+    fireEvent.keyDown(screen.getByLabelText("Feedback"), { key: "Enter", ctrlKey: true });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Add a comment explaining what should change.");
+    expect(posts()).toEqual([]);
+  });
+
+  it("plain Enter in the feedback sends nothing", async () => {
+    const { posts } = setup(asking);
+    const box = await screen.findByLabelText("Feedback");
+    fireEvent.change(box, { target: { value: "Bigger buttons" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts()).toEqual([]);
+  });
+
+  it("Ctrl+Enter twice while sending sends once", async () => {
+    const { posts } = setup({ ...asking, hang: true });
+    const box = await screen.findByLabelText("Feedback");
+    fireEvent.change(box, { target: { value: "Bigger buttons" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(posts()).toHaveLength(1);
   });
 
   it("renders nothing without mockups", async () => {

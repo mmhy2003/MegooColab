@@ -110,6 +110,18 @@ describe("DocumentView", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/decision"))).toBe(false);
   });
 
+  it("the review comment has no send shortcut and its buttons no keycap", async () => {
+    const fetchMock = setup();
+    const box = await screen.findByLabelText("Comment");
+    fireEvent.change(box, { target: { value: "too vague" } });
+    fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/decision"))).toBe(false);
+    expect(screen.getByRole("button", { name: "Approve" }).querySelector("kbd")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reject" }).querySelector("kbd")).toBeNull();
+  });
+
   it("posts a rejection with its comment", async () => {
     const fetchMock = setup();
     fireEvent.change(await screen.findByLabelText("Comment"), { target: { value: "too vague" } });
