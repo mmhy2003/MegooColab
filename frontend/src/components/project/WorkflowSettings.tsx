@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -11,6 +12,13 @@ import { qk } from "@/lib/queries";
 import type { Project } from "@/lib/types";
 import type { ProjectAgent } from "@/lib/types";
 import {
+  AUTO_START_HELP,
+  AUTO_START_LABEL,
+  AUTO_START_LIMIT_LABEL,
+  AUTO_START_NEEDS_SPRINTS,
+  autoStartBy,
+  autoStartNote,
+  autoStartSummary,
   DOCS_HELP,
   FINISHING_HELP,
   FINISHING_LABEL,
@@ -43,6 +51,8 @@ export function WorkflowSettings({ project, canEdit }: { project: Project; canEd
     send_back_on_changes_requested: project.send_back_on_changes_requested,
     tolerate_known_test_failures: project.tolerate_known_test_failures,
     record_test_baseline: project.record_test_baseline,
+    auto_start_next: project.auto_start_next,
+    auto_start_limit: project.auto_start_limit,
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   // the agents that could review: only asked for once Agent is chosen
@@ -51,6 +61,8 @@ export function WorkflowSettings({ project, canEdit }: { project: Project; canEd
     queryFn: () => api<ProjectAgent[]>(`/api/projects/${project.key}/agents`),
     enabled: canEdit && form.pr_review === "agent",
   });
+
+  const note = autoStartNote(form.finishing_option, form.pr_review);
 
   if (!canEdit) {
     return (
@@ -64,6 +76,11 @@ export function WorkflowSettings({ project, canEdit }: { project: Project; canEd
           <div className="text-xs tracking-wider text-muted-foreground uppercase">Pull request review</div>
           <div>{PR_REVIEW_LABEL[project.pr_review as PrReview]}</div>
           <p className="text-xs text-muted-foreground">{PR_REVIEW_HELP[project.pr_review as PrReview]}</p>
+        </div>
+        <div>
+          <div className="text-xs tracking-wider text-muted-foreground uppercase">{AUTO_START_LABEL}</div>
+          <div>{autoStartSummary(project.auto_start_next, project.auto_start_limit)}</div>
+          <p className="text-xs text-muted-foreground">{AUTO_START_HELP}</p>
         </div>
         <div>
           <div className="text-xs tracking-wider text-muted-foreground uppercase">{SEND_BACK_LABEL}</div>
@@ -148,6 +165,37 @@ export function WorkflowSettings({ project, canEdit }: { project: Project; canEd
           ))}
         </Select>
       )}
+      <div className="space-y-2">
+        <div>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.auto_start_next}
+              disabled={!project.sprints_enabled}
+              onChange={(e) => setForm({ ...form, auto_start_next: e.target.checked })}
+            />
+            {AUTO_START_LABEL}
+          </label>
+          <p className="ml-6 text-xs text-muted-foreground">{AUTO_START_HELP}</p>
+          {!project.sprints_enabled && <p className="ml-6 text-xs text-muted-foreground">{AUTO_START_NEEDS_SPRINTS}</p>}
+        </div>
+        {form.auto_start_next && (
+          <div className="ml-6 space-y-1">
+            <Input
+              type="number"
+              min={1}
+              max={10}
+              label={AUTO_START_LIMIT_LABEL}
+              value={form.auto_start_limit}
+              onChange={(e) => setForm({ ...form, auto_start_limit: Number(e.target.value) })}
+            />
+            {note && <p className={`text-xs ${note.warn ? "text-amber" : "text-muted-foreground"}`}>{note.text}</p>}
+            {project.auto_start_next && project.auto_start_by_name && (
+              <p className="text-xs text-muted-foreground">{autoStartBy(project.auto_start_by_name)}</p>
+            )}
+          </div>
+        )}
+      </div>
       <div>
         <label className="flex items-center gap-2 text-sm">
           <input

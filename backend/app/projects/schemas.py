@@ -30,6 +30,8 @@ class ProjectPatch(BaseModel):
     tolerate_known_test_failures: bool | None = None
     record_test_baseline: bool | None = None
     commit_docs_to_repo: bool | None = None
+    auto_start_next: bool | None = None
+    auto_start_limit: int | None = Field(default=None, ge=1, le=10)
     team_ids: list[uuid.UUID] | None = Field(default=None, min_length=1)
 
 
@@ -46,6 +48,10 @@ class ProjectOut(BaseModel):
     tolerate_known_test_failures: bool
     record_test_baseline: bool
     commit_docs_to_repo: bool
+    auto_start_next: bool
+    auto_start_limit: int
+    auto_start_by: uuid.UUID | None
+    auto_start_by_name: str | None
     team_ids: list[uuid.UUID]
     status: ProjectStatus
     created_at: datetime

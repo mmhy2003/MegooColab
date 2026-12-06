@@ -309,5 +309,31 @@ class WorkflowTestRun(IdMixin, Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class AutoStartState(StrEnum):
+    waiting_merge = "waiting_merge"  # finished, its pull request not merged yet
+    pending = "pending"  # the API's auto-start loop runs the rule for it
+    done = "done"
+    failed = "failed"  # the rule raised: logged, never retried
+
+
+class AutoStartRequest(Base):
+    """MC-307: run the auto-start rule once for this finished task (app/workflow/auto_start.py)."""
+
+    __tablename__ = "auto_start_requests"
+    __table_args__ = (
+        Index("ix_auto_start_requests_pending", "created_at", postgresql_where=text("state = 'pending'")),
+    )
+
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tasks.id", ondelete="CASCADE", name="fk_auto_start_requests_task_id_tasks"), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE", name="fk_auto_start_requests_project_id_projects"), index=True
+    )
+    state: Mapped[AutoStartState] = mapped_column(String(20))
+    created_at: Mapped[datetime] = _created_at()
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 Index("ix_workflow_decisions_task_stage_step", WorkflowDecision.task_id, WorkflowDecision.stage, WorkflowDecision.step)
 Index("ix_workflow_test_runs_task_stage_step", WorkflowTestRun.task_id, WorkflowTestRun.stage, WorkflowTestRun.step)

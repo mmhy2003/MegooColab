@@ -22,6 +22,7 @@ REQUIRED_CATEGORIES = (ColumnCategory.before, ColumnCategory.done)
 
 
 async def project_out(db: AsyncSession, project: Project) -> ProjectOut:
+    starter = await db.get(User, project.auto_start_by) if project.auto_start_by else None
     return ProjectOut(
         id=project.id,
         key=project.key,
@@ -35,6 +36,10 @@ async def project_out(db: AsyncSession, project: Project) -> ProjectOut:
         tolerate_known_test_failures=project.tolerate_known_test_failures,
         record_test_baseline=project.record_test_baseline,
         commit_docs_to_repo=project.commit_docs_to_repo,
+        auto_start_next=project.auto_start_next,
+        auto_start_limit=project.auto_start_limit,
+        auto_start_by=project.auto_start_by,
+        auto_start_by_name=starter.name if starter else None,
         team_ids=sorted(await project_team_ids(db, project.id)),
         status=project.status,
         created_at=project.created_at,
