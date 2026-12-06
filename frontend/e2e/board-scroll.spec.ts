@@ -69,3 +69,46 @@ test("the page stays put and each column scrolls its own cards", async ({ page }
   const addBox = (await add.boundingBox())!;
   expect(col.y + col.height - (addBox.y + addBox.height)).toBeLessThan(24);
 });
+
+test("a task added in a long column shows above its Add box", async ({ page }) => {
+  const long = await open(page);
+  const add = page.getByLabel("New task in Backlog");
+  await add.fill("Fresh card");
+  await add.press("Enter");
+  await expect(add).toHaveValue("");
+  await expect(long.getByText("Fresh card", { exact: true })).toBeInViewport();
+});
+
+test("a focused card in a long column scrolls into view with its whole focus ring", async ({ page }) => {
+  const long = await open(page);
+  const last = long.locator(":scope > li").last();
+  await last.focus();
+  await expect(last).toBeInViewport();
+  // the focus ring is a 2 px outline around the card: all of it stays inside the card list
+  const l = (await long.boundingBox())!;
+  const c = (await last.boundingBox())!;
+  expect(c.y - 2).toBeGreaterThanOrEqual(l.y);
+  expect(c.y + c.height + 2).toBeLessThanOrEqual(l.y + l.height);
+  expect(c.x - 2).toBeGreaterThanOrEqual(l.x);
+  expect(c.x + c.width + 2).toBeLessThanOrEqual(l.x + l.width);
+});
+
+test("on a phone each column scrolls its own cards too", async ({ browser, page }) => {
+  await seed(page);
+  const ctx = await browser.newContext({
+    storageState: await page.context().storageState(), viewport: { width: 375, height: 653 }, isMobile: true, hasTouch: true,
+  });
+  const p = await ctx.newPage();
+  const long = await open(p); // seed() sees BSC exists and only checks the sign-in
+  const area = p.locator("[data-board-area]");
+  expect((await area.boundingBox())!.height).toBeGreaterThanOrEqual(383); // the 24 rem floor
+  await area.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const y = await p.evaluate(() => window.scrollY);
+  await long.evaluate((el) => el.scrollTo({ top: 400 }));
+  await expect.poll(() => long.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await p.evaluate(() => window.scrollY)).toBe(y);
+  await expect(column(p, "Backlog").locator("header")).toBeInViewport();
+  await expect(p.getByLabel("New task in Backlog")).toBeInViewport();
+  expect(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+  await ctx.close();
+});
