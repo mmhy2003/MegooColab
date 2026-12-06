@@ -15,9 +15,18 @@ from app.git import jobs, providers, service
 from app.git.models import GitConnection, TaskPullRequest
 from app.jobs.models import Job
 from app.tasks.models import Task
-from app.workflow import finish
+from app.workflow import auto_start, finish
 from app.workflow.methodology import DEFAULTS_DIR
+from app.workflow.models import AutoStartState
+from tests.agent_runs.test_dispatch import _task
 from tests.runner.test_worktrees_released import spy_released
+from tests.workflow.test_auto_start import (
+    _column_of,
+    _columns,
+    _in_sprint,
+    _request,
+    _sprint,
+)
 from tests.workflow.test_build import _last, _review
 from tests.workflow.test_engine import _events, _finish, _runs, _wf
 from tests.workflow.test_review_done import (
@@ -470,3 +479,66 @@ async def test_the_workflow_api_shows_the_read_problem(db, tc_factory, github):
         await s.execute(update(TaskPullRequest).values(error="branch_mismatch"))
         await s.commit()
     assert tc.get(f"/api/tasks/{b.key}/workflow").json()["pull_request"]["error"] is None
+
+
+
+# ---- auto-start (MC-307): a merge seen after the finish ----
+
+async def _auto_start_waiting(db, tc, github, *, review):
+    """_finished_waiting with PAY-1 in an active sprint, the option on and a To-do sprint card for its agent, all set
+    before Done begins. Returns the board and the card's id."""
+    conn = await _connection(db)
+    card = {}
+
+    def link():
+        _link(tc, conn)
+        sprint_id = _sprint(tc)
+        _in_sprint(tc, "PAY-1", sprint_id)
+        _patch_project(tc, auto_start_next=True)
+        agent = {"id": tc.get("/api/tasks/PAY-1").json()["assignee_agent_id"]}
+        card.update(_task(tc, agent, title="Next", column_id=_columns(tc)["todo"]["id"]))
+        _in_sprint(tc, card["key"], sprint_id)
+
+    b, run = await _to_finish_reviewed(db, tc, review=review, link=link)
+    github.set()
+    await _report(run, pr_url=PR)
+    await _finish(b.manager.id, run, "completed")
+    return b, uuid.UUID(card["id"])
+
+
+async def test_no_review_waits_for_the_merge_then_starts_the_next(db, tc_factory, github):
+    tc = tc_factory(lifespan=True)
+    b, card = await _auto_start_waiting(db, tc, github, review=False)
+    assert (await _wf(b.task_id)).status == "finished"
+    assert (await _request(b.task_id)).state == AutoStartState.waiting_merge
+    assert len(await _events(b.task_id, "auto_start.waiting_merge")) == 1
+    await _refresh(b.task_id)  # still open
+    assert (await _request(b.task_id)).state == AutoStartState.waiting_merge
+    github.set(state="closed", merged=True)
+    await _refresh(b.task_id)
+    assert (await _request(b.task_id)).state == AutoStartState.pending
+    await auto_start.tick()
+    assert str(await _column_of(card)) == _columns(tc)["working"]["id"]
+
+
+async def test_a_closed_pull_request_never_starts(db, tc_factory, github):
+    tc = tc_factory(lifespan=True)
+    b, card = await _auto_start_waiting(db, tc, github, review=False)
+    github.set(state="closed")
+    await _refresh(b.task_id)
+    assert (await _request(b.task_id)).state == AutoStartState.waiting_merge
+    await auto_start.tick()
+    assert str(await _column_of(card)) == _columns(tc)["todo"]["id"]
+
+
+async def test_human_review_starts_after_the_merge(db, tc_factory, github):
+    tc = tc_factory(lifespan=True)
+    b, card = await _auto_start_waiting(db, tc, github, review=True)
+    assert await _request(b.task_id) is None  # still waiting on the review
+    github.set(state="closed", merged=True)
+    await _refresh(b.task_id)
+    assert (await _wf(b.task_id)).status == "finished"
+    assert (await _request(b.task_id)).state == AutoStartState.pending
+    assert await _events(b.task_id, "auto_start.waiting_merge") == []
+    await auto_start.tick()
+    assert str(await _column_of(card)) == _columns(tc)["working"]["id"]

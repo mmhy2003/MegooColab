@@ -106,6 +106,24 @@ async def _add(db, task, state: AutoStartState) -> None:
                      .on_conflict_do_nothing(index_elements=["task_id"]))
 
 
+# ---- a merge seen after the finish ----
+
+async def on_merged(db: AsyncSession, wf: TaskWorkflow, task: Task) -> None:
+    """A pull request of a finished workflow turned merged: once every one is, a waiting request is pending.
+    Never raises: a failure is logged and the status read stands."""
+    try:
+        async with db.begin_nested():
+            req = (await db.execute(select(AutoStartRequest).where(AutoStartRequest.task_id == task.id)
+                                    .with_for_update())).scalar_one_or_none()
+            if req is None or req.state != AutoStartState.waiting_merge:
+                return
+            rows = await _followed_prs(db, wf, task)
+            if rows and all(r.state == "merged" for r in rows):
+                req.state = AutoStartState.pending
+    except Exception:
+        log.exception("auto-start: merge check failed")
+
+
 # ---- the rule, in the API process ----
 
 async def tick() -> None:
