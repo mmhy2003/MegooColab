@@ -7122,6 +7122,14 @@ export interface components {
             record_test_baseline: boolean;
             /** Commit Docs To Repo */
             commit_docs_to_repo: boolean;
+            /** Auto Start Next */
+            auto_start_next: boolean;
+            /** Auto Start Limit */
+            auto_start_limit: number;
+            /** Auto Start By */
+            auto_start_by: string | null;
+            /** Auto Start By Name */
+            auto_start_by_name: string | null;
             /** Team Ids */
             team_ids: string[];
             status: components["schemas"]["ProjectStatus"];
@@ -7151,6 +7159,10 @@ export interface components {
             record_test_baseline?: boolean | null;
             /** Commit Docs To Repo */
             commit_docs_to_repo?: boolean | null;
+            /** Auto Start Next */
+            auto_start_next?: boolean | null;
+            /** Auto Start Limit */
+            auto_start_limit?: number | null;
             /** Team Ids */
             team_ids?: string[] | null;
         };
