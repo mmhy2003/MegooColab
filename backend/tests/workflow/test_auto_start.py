@@ -3,6 +3,7 @@
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import update
 
 from app.auth.models import User
@@ -10,7 +11,14 @@ from app.core.db import SessionLocal
 from app.projects.models import BoardColumn, Project
 from app.tasks.models import Task
 from app.workflow import auto_start, engine, finish
-from app.workflow.models import AutoStartRequest, AutoStartState, Stage, WorkflowStatus
+from app.workflow.models import (
+    AutoStartRequest,
+    AutoStartState,
+    Needs,
+    Stage,
+    TaskWorkflow,
+    WorkflowStatus,
+)
 from tests.agent_runs.test_dispatch import _task
 from tests.workflow.test_engine import _board, _events, _runs, _wf
 from tests.workflow.test_review_done import _patch_project
@@ -333,3 +341,126 @@ async def test_an_error_in_the_rule_fails_the_request_once(db, tc_factory, monke
     await auto_start.tick()
     assert calls == [1]
     assert (await _request(b.task_id)).state == AutoStartState.failed
+
+
+# ---- cards that cannot start are skipped ----
+
+def _id(card: dict) -> uuid.UUID:
+    return uuid.UUID(card["id"])
+
+
+async def _only_second_starts(b, cols, top, second):
+    """The rule skips the top card: the one below it starts, the top one stays in To Do with no workflow."""
+    await _tick_after_finish(b)
+    assert str(await _column_of(_id(second))) == cols["working"]["id"]
+    assert str(await _column_of(_id(top))) == cols["todo"]["id"]
+    assert [e.data for e in await _events(b.task_id, "auto_start.started_next")] == [{"key": second["key"]}]
+
+
+@pytest.mark.parametrize("where", ["other_sprint", "no_sprint"])
+async def test_other_sprints_and_the_backlog_are_skipped(db, tc_factory, where):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    if where == "other_sprint":
+        other = tc.post("/api/projects/PAY/sprints",
+                        json={"name": "Later", "goal": "", "start_date": "2026-12-13", "end_date": "2026-12-26"})
+        assert other.status_code == 201, other.text
+        top = _next(tc, b, other.json()["id"], cols, title="Top")
+    else:
+        top = _next(tc, b, None, cols, title="Top")
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    await _set(Task, Task.id == _id(second), position=top["position"] + 1)
+    await _only_second_starts(b, cols, top, second)
+    assert await _wf(_id(top)) is None
+
+
+async def test_cards_without_an_agent_are_skipped(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    r = tc.post("/api/projects/PAY/tasks", json={"title": "Top", "column_id": cols["todo"]["id"]})
+    assert r.status_code == 201, r.text
+    top = r.json()
+    _in_sprint(tc, top["key"], sprint_id)
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    await _set(Task, Task.id == _id(second), position=top["position"] + 1)
+    await _only_second_starts(b, cols, top, second)
+
+
+@pytest.mark.parametrize("kind", ["epic", "subtask"])
+async def test_epics_and_subtasks_are_skipped(db, tc_factory, kind):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    if kind == "epic":
+        body = {"type": "epic"}
+    else:  # a subtask's parent is a story, task or bug
+        body = {"type": "subtask", "parent_id": _next(tc, b, None, cols, title="Parent", column="backlog")["id"]}
+    r = tc.post("/api/projects/PAY/tasks", json={"title": "Top", "column_id": cols["todo"]["id"], **body})
+    assert r.status_code == 201, r.text
+    top = r.json()
+    # the API keeps epics out of sprints and may refuse an agent on them: set both directly
+    await _set(Task, Task.id == _id(top), sprint_id=uuid.UUID(sprint_id),
+               assignee_agent_id=uuid.UUID(b.agent["id"]), position=-1000)
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    await _only_second_starts(b, cols, top, second)
+    assert await _wf(_id(top)) is None
+
+
+async def test_blocked_cards_are_skipped(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    top = _next(tc, b, sprint_id, cols, title="Top")
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    blocker = _next(tc, b, None, cols, title="Blocker", column="backlog")
+    r = tc.post(f"/api/tasks/{blocker['key']}/links", json={"target_key": top["key"], "kind": "blocks"})
+    assert r.status_code == 201, r.text
+    await _only_second_starts(b, cols, top, second)
+    assert await _wf(_id(top)) is None
+
+
+async def test_a_finished_blocker_does_not_block(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    top = _next(tc, b, sprint_id, cols, title="Top")
+    blocker = _next(tc, b, None, cols, title="Blocker", column="backlog")
+    r = tc.post(f"/api/tasks/{blocker['key']}/links", json={"target_key": top["key"], "kind": "blocks"})
+    assert r.status_code == 201, r.text
+    await _set(Task, Task.id == _id(blocker), column_id=uuid.UUID(cols["done"]["id"]))
+    await _tick_after_finish(b)
+    assert str(await _column_of(_id(top))) == cols["working"]["id"]
+
+
+@pytest.mark.parametrize(("status", "needs"), [
+    (WorkflowStatus.paused, None),
+    (WorkflowStatus.waiting_human, Needs.escalation),
+    (WorkflowStatus.running, None),
+])
+async def test_cards_with_a_workflow_that_is_not_idle_are_skipped(db, tc_factory, status, needs):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    top = _next(tc, b, sprint_id, cols, title="Top")
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    async with SessionLocal() as s:
+        s.add(TaskWorkflow(task_id=_id(top), status=status, needs=needs, sessions={}))
+        await s.commit()
+    await _only_second_starts(b, cols, top, second)
+    wf = await _wf(_id(top))
+    assert (wf.status, wf.needs) == (status, needs)
+
+
+async def test_a_refused_card_is_noted_and_the_next_starts(db, tc_factory, monkeypatch):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    top = _next(tc, b, sprint_id, cols, title="Top")
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    original = engine._usable_agent
+
+    async def refuse_top(db_, user, task):
+        if task.id == _id(top):
+            raise HTTPException(403, "cannot_use_agent")
+        return await original(db_, user, task)
+
+    monkeypatch.setattr(engine, "_usable_agent", refuse_top)
+    await _only_second_starts(b, cols, top, second)
+    assert await _wf(_id(top)) is None
+    assert [e.data for e in await _events(b.task_id, "auto_start.skipped")] == [
+        {"key": top["key"], "reason": "cannot_use_agent", "by": b.manager.name}]

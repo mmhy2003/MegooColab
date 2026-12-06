@@ -13,13 +13,14 @@ from fastapi import HTTPException
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.auth.models import User, UserStatus
 from app.core.db import SessionLocal
 from app.git.models import PR_BACK_MERGE, PR_MAIN, TaskPullRequest
 from app.projects.models import BoardColumn, ColumnCategory, Project, ProjectStatus
 from app.sprints.models import Sprint, SprintState
-from app.tasks.models import Task
+from app.tasks.models import LinkKind, Task, TaskLink
 from app.tasks.service import task_changed
 from app.tasks.visibility import on_board
 from app.workflow import board, engine
@@ -191,11 +192,22 @@ async def _in_progress(db, working_ids) -> int:
 
 
 async def _candidates(db, finished: Task, todo: BoardColumn) -> list[Task]:
-    """The To-do column's cards of the sprint assigned to an agent, in board order."""
+    """The To-do column's cards of the sprint that could start, in board order: a story, task or bug assigned to an
+    agent, not blocked by a task outside Done, with no workflow or an idle one."""
+    blocker = aliased(Task)
+    blocked = (
+        select(TaskLink.id)
+        .join(blocker, blocker.id == TaskLink.source_id)
+        .join(BoardColumn, BoardColumn.id == blocker.column_id)
+        .where(TaskLink.target_id == Task.id, TaskLink.kind == LinkKind.blocks,
+               BoardColumn.category != ColumnCategory.done)
+        .exists()
+    )
     rows = await db.execute(
-        select(Task)
+        select(Task).outerjoin(TaskWorkflow, TaskWorkflow.task_id == Task.id)
         .where(Task.column_id == todo.id, Task.sprint_id == finished.sprint_id, on_board(),
-               Task.assignee_agent_id.is_not(None))
+               Task.type.in_(engine.WORKFLOW_TYPES), Task.assignee_agent_id.is_not(None),
+               (TaskWorkflow.task_id.is_(None)) | (TaskWorkflow.status == WorkflowStatus.idle), ~blocked)
         .order_by(Task.position, Task.number)
     )
     return list(rows.scalars())
