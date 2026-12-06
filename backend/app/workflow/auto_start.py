@@ -6,6 +6,8 @@ The finish only records a request (`request`), in a savepoint, so it can never u
 merged after the finish turns a waiting request pending (`on_merged`). The API process runs the rule
 (`auto_start_loop`), where the runner connections live: each request once, in a transaction of its own."""
 
+import asyncio
+import contextlib
 import logging
 from datetime import UTC, datetime
 
@@ -125,6 +127,20 @@ async def on_merged(db: AsyncSession, wf: TaskWorkflow, task: Task) -> None:
 
 
 # ---- the rule, in the API process ----
+
+async def auto_start_loop(stop: asyncio.Event) -> None:
+    """Started in the API lifespan beside the trigger loop: the runs it queues go to this process's runners. It waits
+    first, so a request is handled about TICK_SECONDS after it becomes pending."""
+    while not stop.is_set():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), TICK_SECONDS)
+        if stop.is_set():
+            return
+        try:
+            await tick()
+        except Exception:
+            log.exception("auto-start failed")
+
 
 async def tick() -> None:
     async with SessionLocal() as db:

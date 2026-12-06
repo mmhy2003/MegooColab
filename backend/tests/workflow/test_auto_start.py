@@ -1,5 +1,6 @@
 """Auto-start (MC-307): a finished sprint task starts the next one of its sprint."""
 
+import asyncio
 import uuid
 
 import pytest
@@ -20,8 +21,9 @@ from app.workflow.models import (
     WorkflowStatus,
 )
 from tests.agent_runs.test_dispatch import _task
-from tests.workflow.test_engine import _board, _events, _runs, _wf
-from tests.workflow.test_review_done import _patch_project
+from tests.workflow.test_build import _last, _review
+from tests.workflow.test_engine import _board, _events, _finish, _runs, _until, _wf
+from tests.workflow.test_review_done import _final_review, _patch_project, _report
 
 SPRINT = "Sprint 14"
 
@@ -464,3 +466,62 @@ async def test_a_refused_card_is_noted_and_the_next_starts(db, tc_factory, monke
     assert await _wf(_id(top)) is None
     assert [e.data for e in await _events(b.task_id, "auto_start.skipped")] == [
         {"key": top["key"], "reason": "cannot_use_agent", "by": b.manager.name}]
+
+
+# ---- the loop in the API process ----
+
+async def test_the_loop_ticks_until_stopped(monkeypatch):
+    monkeypatch.setattr(auto_start, "TICK_SECONDS", 0.01)
+    ticks = []
+
+    async def counting():
+        ticks.append(1)
+        if len(ticks) == 1:
+            raise RuntimeError("boom")  # logged; the loop goes on
+
+    monkeypatch.setattr(auto_start, "tick", counting)
+    stop = asyncio.Event()
+    task = asyncio.create_task(auto_start.auto_start_loop(stop))
+    await _until(lambda: _true(len(ticks) >= 2), "two ticks")
+    stop.set()
+    await asyncio.wait_for(task, 1)
+
+
+async def _true(value: bool) -> bool:
+    return value
+
+
+async def test_the_lifespan_starts_the_loop(db, tc_factory, monkeypatch):
+    monkeypatch.setattr(auto_start, "TICK_SECONDS", 0.05)
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    nxt = _next(tc, b, sprint_id, cols)
+    await _finish_now(b.task_id)
+
+    async def started():
+        return str(await _column_of(_id(nxt))) == cols["working"]["id"]
+
+    await _until(started, "the next card in the working column")
+
+
+async def test_end_to_end_local_merge(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, review = await _final_review(db, tc)
+    sprint_id = _sprint(tc)
+    _in_sprint(tc, b.key, sprint_id)
+    _patch_project(tc, finishing_option="merge_local", auto_start_next=True)
+    cols = _columns(tc)
+    nxt = _next(tc, b, sprint_id, cols)
+
+    await _review(review, "approved")
+    await _finish(b.manager.id, review, "completed")
+    run = await _last(b.task_id)
+    assert run.workflow_role == "finish"
+    await _report(run, "merged_local", pr_url=None)
+    await _finish(b.manager.id, run, "completed")
+    assert (await _wf(b.task_id)).status == WorkflowStatus.finished
+    assert (await _request(b.task_id)).state == AutoStartState.pending
+
+    await auto_start.tick()
+    assert str(await _column_of(_id(nxt))) == cols["working"]["id"]
+    assert (await _wf(_id(nxt))).status == WorkflowStatus.running
