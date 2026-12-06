@@ -139,6 +139,14 @@ async def update_project(ref: str, body: ProjectPatch, user: AuthedUser, db: DbS
         project.tolerate_known_test_failures = body.tolerate_known_test_failures
     if body.record_test_baseline is not None:
         project.record_test_baseline = body.record_test_baseline
+    if body.auto_start_next is not None and body.auto_start_next != project.auto_start_next:
+        # the starter is who turned it on: another manager saving other options does not take it over
+        project.auto_start_next = body.auto_start_next
+        project.auto_start_by = user.id if body.auto_start_next else None
+        await audit.record(db, "project.auto_start_changed", actor_id=user.id, target_type="project",
+                           target_id=project.id, data={"on": body.auto_start_next})
+    if body.auto_start_limit is not None:
+        project.auto_start_limit = body.auto_start_limit
     if body.team_ids is not None:
         new_ids = set(body.team_ids)
         added = new_ids - await service.project_team_ids(db, project.id)
