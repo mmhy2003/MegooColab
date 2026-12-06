@@ -288,7 +288,7 @@ async def settle_done(db: AsyncSession, wf, task: Task, rows: list[TaskPullReque
         row = by_kind[kind]
         await engine.record_workflow_event(db, task, None, "pr.merged", {"url": row.url})
         await audit.record(db, "git.pr_merged", target_type="task", target_id=task.id, data={"url": row.url})
-    await finish.finish_workflow(db, wf, task, None)
+    await finish.finish_workflow(db, wf, task, None, merged=True)
     return True
 
 

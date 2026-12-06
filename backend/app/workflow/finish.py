@@ -281,8 +281,10 @@ async def enter_done(db: AsyncSession, wf: TaskWorkflow, task: Task, *, requeste
 
 async def finish_workflow(
     db: AsyncSession, wf: TaskWorkflow, task: Task, actor_id: uuid.UUID | None, *, tell: bool = True,
+    merged: bool = False,
 ) -> None:
-    """Finishes the round. `tell=False` skips the "Chat finished" notification (a triggered chat ending itself)."""
+    """Finishes the round. `tell=False` skips the "Chat finished" notification (a triggered chat ending itself).
+    `merged`: the caller saw the work merged (a merge seen, Mark merged, a closed pull request accepted as done)."""
     wf.status = WorkflowStatus.finished
     wf.needs = None
     wf.escalation_reason = None  # finished from an escalation (a merge seen after merge_not_confirmed) clears it
@@ -301,6 +303,9 @@ async def finish_workflow(
             db, recipients, Kind.needs_you, title=f"Chat finished: {task.title}"[:200], body=task.title,
             link=link, task_id=task.id, project_id=task.project_id, actor_id=actor_id,
         )
+    from app.workflow import auto_start  # local: auto_start imports the engine, which imports this module
+
+    await auto_start.request(db, wf, task, merged=merged)
 
 
 async def report_finish(
@@ -670,7 +675,7 @@ async def mark_merged(db: AsyncSession, wf: TaskWorkflow, task: Task, user: User
         db, "workflow.human_review_approved", actor_id=user.id, target_type="task", target_id=task.id,
         data={"pr_url": wf.pr_url},
     )
-    await finish_workflow(db, wf, task, user.id)
+    await finish_workflow(db, wf, task, user.id, merged=True)
 
 
 async def set_finishing(db: AsyncSession, user: User, task: Task, option: FinishingOption | None) -> TaskWorkflow:
@@ -691,7 +696,7 @@ async def set_finishing(db: AsyncSession, user: User, task: Task, option: Finish
 async def _accept_pr_closed(db: AsyncSession, wf: TaskWorkflow, task: Task, user: User) -> None:
     """A pull request (the main or the back-merge one) was closed without merging and a person accepts the work
     as done anyway."""
-    await finish_workflow(db, wf, task, user.id)
+    await finish_workflow(db, wf, task, user.id, merged=True)
 
 
 engine.ROLE_HANDLERS[RunRole.final_review] = _handle_final_review
