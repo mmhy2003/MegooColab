@@ -8,7 +8,7 @@ export function QuickCreate({ columnName, onCreate }: { columnName: string; onCr
   const [busy, setBusy] = useState(false);
   return (
     <form
-      className="flex items-center gap-1 px-2"
+      className="flex items-center gap-1 p-2"
       onSubmit={async (e) => {
         e.preventDefault();
         if (!title.trim()) return;
