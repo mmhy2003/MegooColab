@@ -112,3 +112,25 @@ test("on a phone each column scrolls its own cards too", async ({ browser, page 
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   await ctx.close();
 });
+
+test("a card dragged to the bottom edge of a long column scrolls that column and lands at its end", async ({ page }) => {
+  test.setTimeout(120_000);
+  const long = await open(page);
+  await long.evaluate((el) => el.scrollTo({ top: 0 }));
+  const backlog = await columnId(page.request, "Backlog");
+  const card = column(page, "To Do").getByRole("button", { name: /Short 1$/ });
+  const from = (await card.boundingBox())!;
+  const to = (await long.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 10, { steps: 15 }); // near its bottom edge, held
+  await expect.poll(() => long.evaluate((el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 2), { timeout: 20_000 }).toBe(true);
+  const add = (await page.getByLabel("New task in Backlog").boundingBox())!;
+  await page.mouse.move(to.x + to.width / 2, add.y + add.height / 2, { steps: 5 }); // below the last card
+  await page.mouse.up();
+  await expect.poll(async () => {
+    const tasks = (await (await page.request.get("/api/projects/BSC/tasks")).json()) as { title: string; column_id: string; position: number }[];
+    return tasks.filter((t) => t.column_id === backlog).sort((a, b) => a.position - b.position).at(-1)?.title;
+  }).toBe("Short 1");
+});
