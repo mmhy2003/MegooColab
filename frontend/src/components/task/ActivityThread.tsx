@@ -389,6 +389,31 @@ function describeWorkflowEvent(kind: string, data: Record<string, unknown>): str
       return `Enforcement violation during ${stageName(data.stage)}: the repository changed`;
     case "human_review.approved":
       return "approved the pull request";
+    case "auto_start.started":
+      return `Started automatically after ${str(data.after) ?? "a task"} finished`;
+    case "auto_start.started_next":
+      return `Started ${str(data.key) ?? "a task"} next`;
+    case "auto_start.waiting_merge":
+      return "Waiting for the pull request to merge before starting the next task";
+    case "auto_start.nothing":
+      switch (data.reason) {
+        case "none_eligible":
+          return `No task to start next in ${str(data.sprint) ?? "the sprint"}`;
+        case "limit": {
+          const count = num(data.count);
+          return `Nothing started next: ${count} agent task${count === 1 ? " is" : "s are"} already in progress (limit ${num(data.limit)})`;
+        }
+        case "not_merged":
+          return "Nothing started next: this task's work was not merged";
+        default:
+          return "Nothing started next";
+      }
+    case "auto_start.skipped": {
+      const key = str(data.key) ?? "a task";
+      return data.reason === "cannot_use_agent"
+        ? `Couldn't start ${key}: ${str(data.by) ?? "the person who turned auto-start on"} can no longer use its agent`
+        : `Couldn't start ${key}`;
+    }
     default:
       return undefined;
   }
@@ -411,6 +436,11 @@ const STANDALONE = new Set([
   "finish.fix_started",
   "finish.fix_no_commit",
   "enforcement.violation",
+  "auto_start.started",
+  "auto_start.started_next",
+  "auto_start.waiting_merge",
+  "auto_start.nothing",
+  "auto_start.skipped",
   "workflow.stage",
   "workflow.no_column",
   "workflow.escalated",

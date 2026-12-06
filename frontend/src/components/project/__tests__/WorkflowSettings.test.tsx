@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { WorkflowSettings } from "@/components/project/WorkflowSettings";
 import type { Project } from "@/lib/types";
+import { AUTO_START_HELP, AUTO_START_LABEL, AUTO_START_LIMIT_LABEL } from "@/lib/workflow";
 
 const project = {
   id: "p1",
@@ -16,6 +17,11 @@ const project = {
   send_back_on_changes_requested: false,
   tolerate_known_test_failures: true,
   record_test_baseline: true,
+  sprints_enabled: true,
+  auto_start_next: false,
+  auto_start_limit: 1,
+  auto_start_by: null,
+  auto_start_by_name: null,
 } as Project;
 
 function setup(canEdit: boolean, reply: Response = new Response("{}", { status: 200 }), shown: Project = project) {
@@ -63,6 +69,8 @@ describe("Workflow settings", () => {
       send_back_on_changes_requested: false,
       tolerate_known_test_failures: true,
       record_test_baseline: true,
+      auto_start_next: false,
+      auto_start_limit: 1,
     });
   });
 
@@ -168,5 +176,63 @@ describe("Workflow settings", () => {
     setup(true, new Response(JSON.stringify({ detail: "forbidden" }), { status: 403 }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You don't have permission to do that."));
+  });
+
+  it("ticking auto-start shows its limit and help, and saves both", async () => {
+    const fetchMock = setup(true);
+    expect(screen.getByText(AUTO_START_HELP)).toBeInTheDocument();
+    expect(screen.queryByLabelText(AUTO_START_LIMIT_LABEL)).toBeNull();
+    const box = screen.getByLabelText(AUTO_START_LABEL);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    const limit = screen.getByLabelText(AUTO_START_LIMIT_LABEL);
+    expect(limit).toHaveValue(1);
+    fireEvent.change(limit, { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved.")).toBeInTheDocument();
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ auto_start_next: true, auto_start_limit: 3 });
+  });
+
+  it("loads auto-start on, with its limit and who turned it on", () => {
+    setup(true, undefined, { ...project, auto_start_next: true, auto_start_limit: 2, auto_start_by: "u1", auto_start_by_name: "Ann" } as Project);
+    expect(screen.getByLabelText(AUTO_START_LABEL)).toBeChecked();
+    expect(screen.getByLabelText(AUTO_START_LIMIT_LABEL)).toHaveValue(2);
+    expect(screen.getByText("Tasks start on behalf of Ann, who turned this on.")).toBeInTheDocument();
+  });
+
+  it("auto-start says what the finishing option means for it", () => {
+    setup(true);
+    fireEvent.click(screen.getByLabelText(AUTO_START_LABEL));
+    const merge = "With a pull request and no review, the next task starts when MegooColab sees the pull request merged.";
+    const keep = "With Keep the branch nothing is merged, so no task starts next.";
+    expect(screen.getByText(merge)).toBeInTheDocument();
+    expect(screen.queryByText(keep)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Default finishing option"), { target: { value: "keep_branch" } });
+    expect(screen.getByText(keep)).toHaveClass("text-amber");
+    expect(screen.queryByText(merge)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Default finishing option"), { target: { value: "merge_local" } });
+    expect(screen.queryByText(keep)).toBeNull();
+    expect(screen.queryByText(merge)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Default finishing option"), { target: { value: "pull_request" } });
+    fireEvent.change(screen.getByLabelText("Pull request review"), { target: { value: "human" } });
+    expect(screen.queryByText(keep)).toBeNull();
+    expect(screen.queryByText(merge)).toBeNull();
+  });
+
+  it("auto-start needs sprints", () => {
+    setup(true, undefined, { ...project, sprints_enabled: false } as Project);
+    expect(screen.getByLabelText(AUTO_START_LABEL)).toBeDisabled();
+    expect(screen.getByText("Needs sprints")).toBeInTheDocument();
+  });
+
+  it("the read-only view shows the auto-start setting", () => {
+    setup(false, undefined, { ...project, auto_start_next: true } as Project);
+    const block = screen.getByText(AUTO_START_LABEL).parentElement as HTMLElement;
+    expect(within(block).getByText("On, at most 1 in progress")).toBeInTheDocument();
+    cleanup();
+    setup(false);
+    const off = screen.getByText(AUTO_START_LABEL).parentElement as HTMLElement;
+    expect(within(off).getByText("Off")).toBeInTheDocument();
   });
 });

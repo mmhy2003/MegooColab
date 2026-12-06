@@ -162,6 +162,14 @@ def _rate_limit_namespace():
     store.reset_client()
 
 
+@pytest.fixture(autouse=True)
+def _quiet_auto_start(monkeypatch):
+    """The API's auto-start loop waits an hour in tests: they run auto_start.tick() themselves."""
+    from app.workflow import auto_start
+
+    monkeypatch.setattr(auto_start, "TICK_SECONDS", 3600)
+
+
 @pytest.fixture
 async def db():
     async with SessionLocal() as session:

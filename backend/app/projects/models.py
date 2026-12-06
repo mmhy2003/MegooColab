@@ -2,7 +2,16 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, false, true
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, IdMixin, TimestampMixin
@@ -50,6 +59,7 @@ DEFAULT_COLUMNS: list[tuple[str, ColumnCategory]] = [
 
 class Project(IdMixin, TimestampMixin, Base):
     __tablename__ = "projects"
+    __table_args__ = (CheckConstraint("auto_start_limit BETWEEN 1 AND 10", name="ck_projects_auto_start_limit"),)
 
     key: Mapped[str] = mapped_column(String(10), unique=True)
     name: Mapped[str] = mapped_column(String(200))
@@ -70,6 +80,14 @@ class Project(IdMixin, TimestampMixin, Base):
     tolerate_known_test_failures: Mapped[bool] = mapped_column(default=True, server_default=true())
     # MC-99: step 1 records a test baseline; new failures are marked during Build
     record_test_baseline: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # MC-307: when a sprint task's workflow finishes with merged work, the next To-do card of the sprint starts,
+    # on behalf of the manager who turned this on (set on off->on, cleared on on->off); at most auto_start_limit
+    # agent cards in progress
+    auto_start_next: Mapped[bool] = mapped_column(default=False, server_default=false())
+    auto_start_limit: Mapped[int] = mapped_column(default=1, server_default="1")
+    auto_start_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="fk_projects_auto_start_by_users")
+    )
     status: Mapped[ProjectStatus] = mapped_column(
         String(20), default=ProjectStatus.active, server_default=ProjectStatus.active.value
     )

@@ -198,6 +198,65 @@ async def test_record_test_baseline_setting(client, client_factory, db):
     assert (await vc.patch("/api/projects/PAY", json={"record_test_baseline": True})).status_code == 403
 
 
+async def _auto_start_audits(db):
+    from sqlalchemy import select
+
+    from app.audit.models import AuditLog
+
+    rows = (await db.execute(
+        select(AuditLog).where(AuditLog.action == "project.auto_start_changed").order_by(AuditLog.created_at)
+    )).scalars().all()
+    return [r.data for r in rows]
+
+
+async def test_auto_start_setting(client, client_factory, db):
+    """MC-307: managers turn on starting the next sprint task when one finishes; who turned it on is the starter."""
+    m, team = await _manager_with_team(client, db)
+    created = (await _create(client, team)).json()
+    assert (created["auto_start_next"], created["auto_start_limit"]) == (False, 1)
+    assert (created["auto_start_by"], created["auto_start_by_name"]) == (None, None)
+    r = await client.patch("/api/projects/PAY", json={"auto_start_next": True, "auto_start_limit": 3})
+    assert r.status_code == 200, r.text
+    got = r.json()
+    assert (got["auto_start_next"], got["auto_start_limit"]) == (True, 3)
+    assert (got["auto_start_by"], got["auto_start_by_name"]) == (str(m.id), m.name)
+    again = (await client.get("/api/projects/PAY")).json()
+    assert {k: again[k] for k in got if k.startswith("auto_start")} == {k: got[k] for k in got if k.startswith("auto_start")}
+    assert await _auto_start_audits(db) == [{"on": True}]
+    v = await make_user(db, role=Role.viewer)
+    await client.put(f"/api/teams/{team.id}/members", json={"user_ids": await _member_ids(client, team) + [str(v.id)]})
+    vc = client_factory()
+    await login(vc, v)
+    assert (await vc.patch("/api/projects/PAY", json={"auto_start_next": False})).status_code == 403
+
+
+@pytest.mark.parametrize("limit,code", [(0, 422), (11, 422), (10, 200)])
+async def test_auto_start_limit_bounds(client, db, limit, code):
+    _, team = await _manager_with_team(client, db)
+    await _create(client, team)
+    assert (await client.patch("/api/projects/PAY", json={"auto_start_limit": limit})).status_code == code
+
+
+async def test_auto_start_starter_changes_only_on_off_to_on(client, client_factory, db):
+    """Another manager saving other options while it is on does not become the starter."""
+    m, team = await _manager_with_team(client, db)
+    await _create(client, team)
+    await client.patch("/api/projects/PAY", json={"auto_start_next": True})
+    m2 = await make_user(db, role=Role.manager)
+    await client.put(f"/api/teams/{team.id}/members", json={"user_ids": await _member_ids(client, team) + [str(m2.id)]})
+    mc = client_factory()
+    await login(mc, m2)
+    r = await mc.patch("/api/projects/PAY", json={"auto_start_next": True, "record_test_baseline": False})
+    assert r.status_code == 200, r.text
+    assert r.json()["auto_start_by"] == str(m.id)
+    assert await _auto_start_audits(db) == [{"on": True}]
+    r = await mc.patch("/api/projects/PAY", json={"auto_start_next": False})
+    assert (r.json()["auto_start_next"], r.json()["auto_start_by"]) == (False, None)
+    assert await _auto_start_audits(db) == [{"on": True}, {"on": False}]
+    r = await mc.patch("/api/projects/PAY", json={"auto_start_next": True})
+    assert (r.json()["auto_start_by"], r.json()["auto_start_by_name"]) == (str(m2.id), m2.name)
+
+
 async def test_pr_review_defaults_none_and_patches(client, client_factory, db):
     """Piece 4: who reviews a task's pull request (none, a human, or an agent), replacing the human review checkbox."""
     from app.agents.models import Agent

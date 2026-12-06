@@ -178,7 +178,14 @@ async def apply_status(
     await engine.record_workflow_event(db, task, None, "pr.status",
                                        {"state": status.state, "checks": status.checks, "review": status.review})
     if wf is not None:
+        from app.workflow.models import WorkflowStatus  # local: the workflow imports this module
+
+        finished_before = wf.status == WorkflowStatus.finished
         await settle_done(db, wf, task, await pull_requests_of_task(db, task_id))
+        if finished_before and status.state == "merged":
+            from app.workflow import auto_start  # local: the workflow imports this module
+
+            await auto_start.on_merged(db, wf, task)
 
 
 async def _record_checks(db: AsyncSession, task: Task, row: TaskPullRequest, status: providers.PrStatus) -> None:
@@ -288,7 +295,7 @@ async def settle_done(db: AsyncSession, wf, task: Task, rows: list[TaskPullReque
         row = by_kind[kind]
         await engine.record_workflow_event(db, task, None, "pr.merged", {"url": row.url})
         await audit.record(db, "git.pr_merged", target_type="task", target_id=task.id, data={"url": row.url})
-    await finish.finish_workflow(db, wf, task, None)
+    await finish.finish_workflow(db, wf, task, None, merged=True)
     return True
 
 

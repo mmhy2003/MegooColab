@@ -665,6 +665,39 @@ describe("ActivityThread workflow events", () => {
       expect(screen.getByRole("button", { name: "Open this.png" })).toBeInTheDocument();
     });
   });
+
+  it("tells when auto-start started a task or why it didn't, with no actor", () => {
+    const expected = [
+      "Started automatically after PAY-12 finished",
+      "Started PAY-13 next",
+      "Waiting for the pull request to merge before starting the next task",
+      "No task to start next in Sprint 14",
+      "Nothing started next: 1 agent task is already in progress (limit 1)",
+      "Nothing started next: 2 agent tasks are already in progress (limit 2)",
+      "Nothing started next: this task's work was not merged",
+      "Nothing started next",
+      "Couldn't start PAY-14: Ann can no longer use its agent",
+      "Couldn't start PAY-14",
+    ];
+    const list = rows([
+      ev("1", "auto_start.started", { after: "PAY-12" }),
+      ev("2", "auto_start.started_next", { key: "PAY-13" }),
+      ev("3", "auto_start.waiting_merge", {}),
+      ev("4", "auto_start.nothing", { reason: "none_eligible", sprint: "Sprint 14" }),
+      ev("5", "auto_start.nothing", { reason: "limit", count: 1, limit: 1 }),
+      ev("6", "auto_start.nothing", { reason: "limit", count: 2, limit: 2 }),
+      ev("7", "auto_start.nothing", { reason: "not_merged" }),
+      ev("8", "auto_start.nothing", { reason: "no_starter" }),
+      ev("9", "auto_start.skipped", { key: "PAY-14", reason: "cannot_use_agent", by: "Ann" }),
+      ev("10", "auto_start.skipped", { key: "PAY-14", reason: "agent_not_bound" }),
+    ]).map((li) => li.textContent ?? "");
+    expect(list).toHaveLength(expected.length);
+    list.forEach((text, i) => {
+      expect(text).toContain(expected[i]);
+      expect(text).not.toContain("The agent");
+      expect(text).not.toContain("Someone");
+    });
+  });
 });
 
 describe("ActivityThread: a task sent back by its pull request", () => {

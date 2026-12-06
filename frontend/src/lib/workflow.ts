@@ -221,6 +221,26 @@ export const DOCS_HELP =
   "and docs/superpowers/plans/KEY-plan.md), so they travel with the code into the merge or the pull request. Off: " +
   "they stay in MegooColab only.";
 
+/** Auto-start (MC-307): the project option, its limit and the notes that follow the finishing option. */
+export const AUTO_START_LABEL = "Start the next sprint task automatically when one finishes";
+export const AUTO_START_LIMIT_LABEL = "At most this many tasks in progress at once";
+export const AUTO_START_HELP =
+  "When a task's workflow finishes and its work is merged, the first card in To Do of the active sprint that is " +
+  "assigned to an agent and not blocked moves to In Progress, and its agent starts.";
+export const AUTO_START_NEEDS_SPRINTS = "Needs sprints";
+export function autoStartBy(name: string): string {
+  return `Tasks start on behalf of ${name}, who turned this on.`;
+}
+/** What the finishing option means for auto-start; null when the next task starts right at the finish. */
+export function autoStartNote(finishing: FinishingOption, review: PrReview): { warn: boolean; text: string } | null {
+  if (review !== "none" || finishing === "merge_local") return null;
+  if (finishing === "keep_branch") return { warn: true, text: "With Keep the branch nothing is merged, so no task starts next." };
+  return { warn: false, text: "With a pull request and no review, the next task starts when MegooColab sees the pull request merged." };
+}
+export function autoStartSummary(on: boolean, limit: number): string {
+  return on ? `On, at most ${limit} in progress` : "Off";
+}
+
 /** Where the work starts and is delivered (Branch from): recorded once the task's branch exists, else a preview. */
 /** `toldAgent`: a started connect-only workflow, whose agent makes its own branch and never reports where it started. */
 export function branchLine(
