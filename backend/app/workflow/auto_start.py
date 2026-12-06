@@ -9,20 +9,27 @@ merged after the finish turns a waiting request pending (`on_merged`). The API p
 import logging
 from datetime import UTC, datetime
 
+from fastapi import HTTPException
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User, UserStatus
+from app.core.db import SessionLocal
 from app.git.models import PR_BACK_MERGE, PR_MAIN, TaskPullRequest
-from app.projects.models import Project, ProjectStatus
+from app.projects.models import BoardColumn, ColumnCategory, Project, ProjectStatus
 from app.sprints.models import Sprint, SprintState
 from app.tasks.models import Task
-from app.workflow import engine
+from app.tasks.service import task_changed
+from app.tasks.visibility import on_board
+from app.workflow import board, engine
 from app.workflow.finish import OUTCOME_OF
 from app.workflow.models import (
     AutoStartRequest,
     AutoStartState,
     FinishingOption,
     TaskWorkflow,
+    WorkflowStatus,
 )
 
 log = logging.getLogger(__name__)
@@ -96,3 +103,113 @@ async def _request(db, wf, task, *, merged: bool) -> None:
 async def _add(db, task, state: AutoStartState) -> None:
     await db.execute(insert(AutoStartRequest).values(task_id=task.id, project_id=task.project_id, state=state)
                      .on_conflict_do_nothing(index_elements=["task_id"]))
+
+
+# ---- the rule, in the API process ----
+
+async def tick() -> None:
+    async with SessionLocal() as db:
+        ids = (await db.execute(
+            select(AutoStartRequest.task_id).where(AutoStartRequest.state == AutoStartState.pending)
+            .order_by(AutoStartRequest.created_at).limit(BATCH)
+        )).scalars().all()
+    for task_id in ids:
+        await _handle(task_id)
+
+
+async def _handle(task_id) -> None:
+    """One request, in its own transaction. An unexpected error closes it as failed: it is never retried."""
+    try:
+        async with SessionLocal() as db:
+            req = (await db.execute(
+                select(AutoStartRequest).where(AutoStartRequest.task_id == task_id,
+                                               AutoStartRequest.state == AutoStartState.pending)
+                .with_for_update(skip_locked=True)
+            )).scalar_one_or_none()
+            if req is None:
+                return
+            await _run(db, req)
+            req.state, req.handled_at = AutoStartState.done, _now()
+            await db.commit()
+            await engine.dispatch_queued(db)
+    except Exception:
+        log.exception("auto-start failed")
+        async with SessionLocal() as db:
+            await db.execute(update(AutoStartRequest).where(
+                AutoStartRequest.task_id == task_id, AutoStartRequest.state == AutoStartState.pending,
+            ).values(state=AutoStartState.failed, handled_at=_now()))
+            await db.commit()
+
+
+async def _run(db: AsyncSession, req: AutoStartRequest) -> None:
+    finished = await db.get(Task, req.task_id)
+    project = await db.get(Project, req.project_id)
+    if finished is None or not await _in_active_sprint(db, project, finished):
+        return  # silent: the option, the sprint or the project changed since the finish
+    starter = await db.get(User, project.auto_start_by) if project.auto_start_by else None
+    if starter is None or starter.status != UserStatus.active:
+        await _note(db, finished, "no_starter")
+        return
+    # two finishes of one project count one after the other
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext('auto_start'), hashtext(:p))"),
+                     {"p": str(project.id)})
+    columns = (await db.execute(select(BoardColumn).where(BoardColumn.project_id == project.id)
+                                .order_by(BoardColumn.position))).scalars().all()
+    working = [c for c in columns if c.category == ColumnCategory.working]
+    todo = [c for c in columns if c.category == ColumnCategory.before][-1]  # a board always keeps one
+    if not working:
+        await _note(db, finished, "no_column")
+        return
+    count = await _in_progress(db, [c.id for c in working])
+    if count >= project.auto_start_limit:
+        await _note(db, finished, "limit", count=count, limit=project.auto_start_limit)
+        return
+    for candidate in await _candidates(db, finished, todo):
+        try:
+            async with db.begin_nested():
+                started = await _start(db, starter, candidate, finished.sprint_id, todo, working[0])
+        except HTTPException as e:  # refused (cannot_use_agent, agent_not_bound, ...): the next card
+            await engine.record_workflow_event(db, finished, None, "auto_start.skipped", {
+                "key": _key(project, candidate), "reason": str(e.detail), "by": starter.name})
+            continue
+        if started:
+            await engine.record_workflow_event(db, candidate, None, "auto_start.started",
+                                               {"after": _key(project, finished)})
+            await engine.record_workflow_event(db, finished, None, "auto_start.started_next",
+                                               {"key": _key(project, candidate)})
+            await task_changed(db, candidate)
+            return
+    sprint = await db.get(Sprint, finished.sprint_id)
+    await _note(db, finished, "none_eligible", sprint=sprint.name)
+
+
+async def _in_progress(db, working_ids) -> int:
+    """Stories, tasks and bugs assigned to an agent in a working column; a person's card does not count."""
+    return await db.scalar(select(func.count()).select_from(Task).where(
+        Task.column_id.in_(working_ids), on_board(), Task.type.in_(engine.WORKFLOW_TYPES),
+        Task.assignee_agent_id.is_not(None)))
+
+
+async def _candidates(db, finished: Task, todo: BoardColumn) -> list[Task]:
+    """The To-do column's cards of the sprint assigned to an agent, in board order."""
+    rows = await db.execute(
+        select(Task)
+        .where(Task.column_id == todo.id, Task.sprint_id == finished.sprint_id, on_board(),
+               Task.assignee_agent_id.is_not(None))
+        .order_by(Task.position, Task.number)
+    )
+    return list(rows.scalars())
+
+
+async def _start(db, starter: User, task: Task, sprint_id, todo: BoardColumn, working: BoardColumn) -> bool:
+    """Starts one card as a person's move into the working column does. False when it changed meanwhile."""
+    if not await engine.lock_task_row(db, task.id):
+        return False
+    await db.refresh(task)
+    wf = await engine.lock_workflow(db, task.id)
+    if (task.column_id != todo.id or task.sprint_id != sprint_id or task.assignee_agent_id is None
+            or task.type not in engine.WORKFLOW_TYPES or (wf is not None and wf.status != WorkflowStatus.idle)):
+        return False
+    await board.before_move(db, starter, task, working)  # starts the workflow as the starter, or raises
+    await engine.move_to_category(db, task, ColumnCategory.working)  # "Moved to In Progress by the workflow"
+    return True

@@ -3,13 +3,16 @@
 import uuid
 
 import pytest
+from sqlalchemy import update
 
+from app.auth.models import User
 from app.core.db import SessionLocal
+from app.projects.models import BoardColumn, Project
 from app.tasks.models import Task
 from app.workflow import auto_start, engine, finish
 from app.workflow.models import AutoStartRequest, AutoStartState, Stage, WorkflowStatus
 from tests.agent_runs.test_dispatch import _task
-from tests.workflow.test_engine import _board, _events, _wf
+from tests.workflow.test_engine import _board, _events, _runs, _wf
 from tests.workflow.test_review_done import _patch_project
 
 SPRINT = "Sprint 14"
@@ -173,3 +176,160 @@ async def test_an_error_in_request_leaves_the_finish(db, tc_factory, monkeypatch
     assert (await _wf(b.task_id)).status == WorkflowStatus.finished
     assert str(await _column_of(b.task_id)) == cols["done"]["id"]
     assert await _request(b.task_id) is None
+
+
+# ---- the rule ----
+
+async def _set(model, where, **values):
+    async with SessionLocal() as s:
+        await s.execute(update(model).where(where).values(**values))
+        await s.commit()
+
+
+async def _tick_after_finish(b):
+    await _finish_now(b.task_id)
+    assert (await _request(b.task_id)).state == AutoStartState.pending
+    await auto_start.tick()
+
+
+async def _nothing(task_id) -> list[dict]:
+    return [e.data for e in await _events(task_id, "auto_start.nothing")]
+
+
+async def test_the_next_card_starts_as_the_starter(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    nxt = _next(tc, b, sprint_id, cols)
+    nxt_id = uuid.UUID(nxt["id"])
+    await _tick_after_finish(b)
+
+    assert str(await _column_of(nxt_id)) == cols["working"]["id"]
+    wf = await _wf(nxt_id)
+    assert (wf.status, wf.stage) == (WorkflowStatus.running, Stage.brainstorm)
+    [run] = await _runs(nxt_id)
+    assert run.requested_by == b.manager.id
+    [started] = await _events(nxt_id, "workflow.started")
+    assert started.actor_user_id == b.manager.id
+    [moved] = await _events(nxt_id, "status_changed")
+    assert moved.data["by"] == "workflow" and moved.data["to_column"] == cols["working"]["id"]
+    assert [e.data for e in await _events(nxt_id, "auto_start.started")] == [{"after": b.key}]
+    assert [e.data for e in await _events(b.task_id, "auto_start.started_next")] == [{"key": nxt["key"]}]
+    req = await _request(b.task_id)
+    assert req.state == AutoStartState.done and req.handled_at is not None
+
+
+async def test_board_order_is_respected(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    first = _next(tc, b, sprint_id, cols, title="First")
+    second = _next(tc, b, sprint_id, cols, title="Second")
+    await _set(Task, Task.id == uuid.UUID(second["id"]), position=first["position"] - 1)
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(second["id"]))) == cols["working"]["id"]
+    assert str(await _column_of(uuid.UUID(first["id"]))) == cols["todo"]["id"]
+    assert await _wf(uuid.UUID(first["id"])) is None
+
+
+async def test_backlog_cards_are_not_taken(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    backlog = _next(tc, b, sprint_id, cols, column="backlog")
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(backlog["id"]))) == cols["backlog"]["id"]
+    assert await _nothing(b.task_id) == [{"reason": "none_eligible", "sprint": SPRINT}]
+    assert (await _request(b.task_id)).state == AutoStartState.done
+
+
+async def test_an_agent_card_in_progress_reaches_the_limit(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    busy = _next(tc, b, sprint_id, cols, title="Busy")
+    await _set(Task, Task.id == uuid.UUID(busy["id"]), column_id=uuid.UUID(cols["working"]["id"]))
+    nxt = _next(tc, b, sprint_id, cols)
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) == cols["todo"]["id"]
+    assert await _nothing(b.task_id) == [{"reason": "limit", "count": 1, "limit": 1}]
+
+
+async def test_a_persons_card_in_progress_does_not_count(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    r = tc.post("/api/projects/PAY/tasks", json={
+        "title": "Mine", "assignee_user_id": str(b.manager.id), "column_id": cols["working"]["id"]})
+    assert r.status_code == 201, r.text
+    nxt = _next(tc, b, sprint_id, cols)
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) == cols["working"]["id"]
+
+
+async def test_a_limit_of_two_lets_the_next_start(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    _patch_project(tc, auto_start_limit=2)
+    busy = _next(tc, b, sprint_id, cols, title="Busy")
+    await _set(Task, Task.id == uuid.UUID(busy["id"]), column_id=uuid.UUID(cols["working"]["id"]))
+    nxt = _next(tc, b, sprint_id, cols)
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) == cols["working"]["id"]
+
+
+@pytest.mark.parametrize("how", ["cleared", "deactivated"])
+async def test_no_starter(db, tc_factory, how):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    nxt = _next(tc, b, sprint_id, cols)
+    if how == "cleared":
+        await _set(Project, Project.key == "PAY", auto_start_by=None)
+    else:
+        await _set(User, User.id == b.manager.id, status="deactivated")
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) == cols["todo"]["id"]
+    assert await _nothing(b.task_id) == [{"reason": "no_starter"}]
+
+
+@pytest.mark.parametrize("change", ["option_off", "sprint_completed"])
+async def test_a_change_after_the_finish_is_silent(db, tc_factory, change):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    nxt = _next(tc, b, sprint_id, cols)
+    await _finish_now(b.task_id)
+    if change == "option_off":
+        _patch_project(tc, auto_start_next=False)
+    else:
+        r = tc.post(f"/api/sprints/{sprint_id}/complete", json={"move_open_to": "backlog"})
+        assert r.status_code == 200, r.text
+    await auto_start.tick()
+    assert (await _request(b.task_id)).state == AutoStartState.done
+    assert await _nothing(b.task_id) == []
+    assert await _events(b.task_id, "auto_start.started_next") == []
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) != cols["working"]["id"]
+    assert await _wf(uuid.UUID(nxt["id"])) is None
+
+
+async def test_no_working_column(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    nxt = _next(tc, b, sprint_id, cols)
+    await _set(BoardColumn, BoardColumn.id == uuid.UUID(cols["working"]["id"]), category="review")
+    await _tick_after_finish(b)
+    assert str(await _column_of(uuid.UUID(nxt["id"]))) == cols["todo"]["id"]
+    assert await _nothing(b.task_id) == [{"reason": "no_column"}]
+
+
+async def test_an_error_in_the_rule_fails_the_request_once(db, tc_factory, monkeypatch):
+    tc = tc_factory(lifespan=True)
+    b, sprint_id, cols = await _setup_sprint(db, tc)
+    _next(tc, b, sprint_id, cols)
+    calls = []
+
+    async def boom(*args, **kwargs):
+        calls.append(1)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(auto_start, "_run", boom)
+    await _tick_after_finish(b)
+    req = await _request(b.task_id)
+    assert req.state == AutoStartState.failed and req.handled_at is not None
+    await auto_start.tick()
+    assert calls == [1]
+    assert (await _request(b.task_id)).state == AutoStartState.failed
