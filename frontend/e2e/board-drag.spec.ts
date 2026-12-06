@@ -3,8 +3,8 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { setupOrSignIn } from "./helpers/auth";
 
 /**
- * A card dragged out of a long column lands in the column it is let go over, wherever in that column: not only
- * near the middle of a column stretched as tall as the longest one. Project key DRG.
+ * A card dragged out of a long column lands in the column it is let go over, wherever in that column: also low
+ * down in it, below its cards. Project key DRG.
  */
 
 const WEB = { "X-Megoo-Client": "web" };
@@ -37,11 +37,11 @@ test("a card leaves a long column for wherever it is let go in the next one", as
   const target = column(page, "In Progress");
   const from = (await card.boundingBox())!;
   const to = (await target.boundingBox())!;
-  expect(to.height).toBeGreaterThan(1_500); // as tall as Backlog: its middle is far below the screen
+  expect(to.height).toBeLessThanOrEqual(page.viewportSize()!.height); // each column scrolls on its own: none is taller than the window
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 5 });
-  await page.mouse.move(to.x + to.width / 2, to.y + 150, { steps: 15 }); // near its top
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height * 0.75, { steps: 15 }); // low in it, below its cards
   await page.mouse.up();
   await expect(target.getByText("Card 1", { exact: true })).toBeVisible();
   await expect(column(page, "Backlog").getByText("Card 1", { exact: true })).toHaveCount(0);

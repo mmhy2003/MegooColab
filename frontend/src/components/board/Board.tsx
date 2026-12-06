@@ -12,8 +12,9 @@ import {
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
+import { useFillWindow } from "@/components/task/fillWindow";
 import { ScrollX } from "@/components/ui/ScrollX";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
@@ -57,6 +58,8 @@ export function Board({
   const client = useQueryClient();
   const [dragging, setDragging] = useState<Task | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement | null>(null);
+  useFillWindow(area);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -112,8 +115,8 @@ export function Board({
   }
 
   return (
-    <div className="space-y-2">
-      {error && <p role="alert" className="text-sm text-pink">{error}</p>}
+    <div ref={area} data-board-area className="flex flex-col gap-2">
+      {error && <p role="alert" className="shrink-0 text-sm text-pink">{error}</p>}
       <DndContext
         sensors={sensors}
         collisionDetection={boardCollision}
@@ -121,7 +124,7 @@ export function Board({
         onDragCancel={() => setDragging(null)}
         onDragEnd={onDragEnd}
       >
-        <ScrollX innerClassName="flex gap-3 pb-4">
+        <ScrollX className="min-h-0 flex-1" innerClassName="flex h-full gap-3 pb-4">
           {columns.map((c) => (
             <BoardColumn
               key={c.id}
