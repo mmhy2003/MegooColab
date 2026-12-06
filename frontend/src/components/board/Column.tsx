@@ -2,7 +2,7 @@
 
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { CATEGORY_LABEL } from "@/components/project/ColumnEditor";
 import type { Column as ColumnT, Task } from "@/lib/types";
@@ -44,6 +44,26 @@ export function BoardColumn({
     return () => seen.disconnect();
   }, []);
   useEffect(measure, [tasks.length]);
+
+  // after a create from this Add box, show the new card (it goes to the column's end) right above the box
+  const count = useRef(tasks.length);
+  const endAfter = useRef<number | null>(null); // the card count a successful create started from
+  const toEnd = () => list.current?.scrollTo({ top: list.current.scrollHeight });
+  useLayoutEffect(() => {
+    count.current = tasks.length;
+    if (endAfter.current != null && tasks.length > endAfter.current) {
+      endAfter.current = null;
+      toEnd();
+    }
+  }, [tasks.length]);
+  async function create(title: string) {
+    const before = tasks.length;
+    endAfter.current = null;
+    await onCreate(title); // a failure throws: no scroll
+    if (count.current > before) toEnd(); // the refetch already drew the card
+    else endAfter.current = before;
+  }
+
   return (
     <section
       ref={setNodeRef} // the whole column takes a card: its header and its empty space too
@@ -80,7 +100,7 @@ export function BoardColumn({
       </SortableContext>
       {canWrite && (
         <div className={`shrink-0 border-t ${edges.more ? "border-line" : "border-transparent"}`}>
-          <QuickCreate columnName={column.name} onCreate={onCreate} />
+          <QuickCreate columnName={column.name} onCreate={create} />
         </div>
       )}
     </section>

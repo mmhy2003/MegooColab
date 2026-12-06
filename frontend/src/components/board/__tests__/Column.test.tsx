@@ -1,6 +1,7 @@
 import { DndContext } from "@dnd-kit/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { BoardColumn } from "@/components/board/Column";
@@ -79,5 +80,24 @@ describe("BoardColumn", () => {
   it("a viewer gets no Add box", () => {
     renderColumn(<BoardColumn {...props(false)} />);
     expect(screen.queryByLabelText("New task in Backlog")).toBeNull();
+  });
+
+  it("after a create the card list scrolls to its end", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollTo");
+    try {
+      const user = userEvent.setup();
+      const onCreate = vi.fn().mockResolvedValue(undefined);
+      const tree = (shown: Task[]) => <BoardColumn {...props()} tasks={shown} onCreate={onCreate} />;
+      const { rerender } = renderColumn(tree(tasks.slice(0, 1)));
+      const input = screen.getByLabelText("New task in Backlog");
+      await user.type(input, "New{Enter}");
+      await waitFor(() => expect(input).toHaveValue(""));
+      expect(onCreate).toHaveBeenCalledWith("New");
+      expect(scroll).not.toHaveBeenCalled(); // the refetch hasn't drawn the card yet
+      rerender(tree(tasks));
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      scroll.mockRestore();
+    }
   });
 });
