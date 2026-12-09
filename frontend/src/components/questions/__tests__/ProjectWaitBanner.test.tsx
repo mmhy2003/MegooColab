@@ -8,10 +8,12 @@ import type { ProjectWait } from "@/lib/questions";
 const ANS: ProjectWait = {
   question_id: "q3", ref: "ANS-Q3", project_key: "ANS", title: "Which header carries the signature?",
   status: "routed", can_answer: true, can_withdraw: true,
+  reason: null, waiting_for: null, can_retry: false, can_assign: false, resends_left: 3,
 };
 const PAY: ProjectWait = {
   question_id: "q7", ref: "PAY-Q7", project_key: "PAY", title: "What does the refund webhook send?",
   status: "needs_human", can_answer: false, can_withdraw: false,
+  reason: null, waiting_for: null, can_retry: false, can_assign: false, resends_left: 3,
 };
 
 function stubFetch() {

@@ -53,6 +53,11 @@ const Q: Question = {
   can_answer: false,
   can_approve: false,
   can_withdraw: false,
+  human_reason: null,
+  can_retry: false,
+  can_assign: false,
+  resends_left: 3,
+  resent_by: null,
 };
 const AGENT = { user: { id: "u2", name: "Bob" }, agent: { id: "a1", name: "Bob's Claude" } };
 
