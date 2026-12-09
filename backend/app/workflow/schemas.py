@@ -70,6 +70,11 @@ class ProjectWaitOut(BaseModel):
     status: str
     can_answer: bool
     can_withdraw: bool
+    reason: str | None  # why it is with a person, the short text
+    waiting_for: str | None  # the agent a queued question waits for, when it was sent to that one only
+    can_retry: bool
+    can_assign: bool
+    resends_left: int
 
 
 class KnownBugOut(BaseModel):

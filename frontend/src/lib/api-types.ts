@@ -3615,6 +3615,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/questions/{question_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry */
+        post: operations["retry_api_questions__question_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/questions/{question_id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assign */
+        post: operations["assign_api_questions__question_id__assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/questions/{question_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Question Agents
+         * @description The target project's agents for the re-send picker: their state, whether each tried, which one it waits for.
+         */
+        get: operations["question_agents_api_questions__question_id__agents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/questions/{question_id}/answer": {
         parameters: {
             query?: never;
@@ -4543,6 +4597,11 @@ export interface components {
             question: components["schemas"]["QuestionOut"];
             /** Suggestions */
             suggestions: components["schemas"]["Suggestion"][];
+        };
+        /** AssignIn */
+        AssignIn: {
+            /** Agent Id */
+            agent_id: string | null;
         };
         /** AssigneeAgentOut */
         AssigneeAgentOut: {
@@ -6109,6 +6168,18 @@ export interface components {
              */
             share_everyone: boolean;
         };
+        /**
+         * HumanReasonOut
+         * @description Why the question is with a person: `text` for the question page, `short` for the task's notice.
+         */
+        HumanReasonOut: {
+            /** Code */
+            code: string;
+            /** Text */
+            text: string;
+            /** Short */
+            short: string;
+        };
         /** HumanReviewIn */
         HumanReviewIn: {
             /**
@@ -7225,6 +7296,16 @@ export interface components {
             can_answer: boolean;
             /** Can Withdraw */
             can_withdraw: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Waiting For */
+            waiting_for: string | null;
+            /** Can Retry */
+            can_retry: boolean;
+            /** Can Assign */
+            can_assign: boolean;
+            /** Resends Left */
+            resends_left: number;
         };
         /** ProviderIn */
         ProviderIn: {
@@ -7331,6 +7412,29 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * QuestionAgent
+         * @description One of the target project's agents in the re-send picker.
+         */
+        QuestionAgent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            program: components["schemas"]["AgentProgram"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "free" | "busy" | "offline";
+            /** Tried */
+            tried: string | null;
+            /** Waiting For */
+            waiting_for: boolean;
+        };
         /** QuestionOut */
         QuestionOut: {
             /**
@@ -7385,6 +7489,14 @@ export interface components {
             can_approve: boolean;
             /** Can Withdraw */
             can_withdraw: boolean;
+            human_reason: components["schemas"]["HumanReasonOut"] | null;
+            /** Can Retry */
+            can_retry: boolean;
+            /** Can Assign */
+            can_assign: boolean;
+            /** Resends Left */
+            resends_left: number;
+            resent_by: components["schemas"]["Ref"] | null;
         };
         /** QuestionSettings */
         QuestionSettings: {
@@ -17427,6 +17539,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuestionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_api_questions__question_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_api_questions__question_id__assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    question_agents_api_questions__question_id__agents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestionAgent"][];
                 };
             };
             /** @description Validation Error */

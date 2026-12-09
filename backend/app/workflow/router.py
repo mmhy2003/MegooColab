@@ -275,15 +275,26 @@ async def _finish_tests(db, project: Project, ft: dict | None) -> FinishTestsOut
 
 
 async def _project_waits(db, task: Task, viewer) -> list[ProjectWaitOut]:
-    from app.a2a import service as a2a, waits  # local: the a2a modules import the workflow
+    from app.a2a import routing, service as a2a, waits  # local: the a2a modules import the workflow
+    from app.a2a.models import QuestionStatus
 
     out = []
     for q in await waits.open_waits(db, task.id):
         project = await db.get(Project, q.target_project_id)
+        reason = await a2a.human_reason(db, q)
+        waiting_for = None
+        if q.status == QuestionStatus.queued and q.prefer_only and q.prefer_agent_id:
+            agent = await db.get(Agent, q.prefer_agent_id)
+            waiting_for = agent.name if agent else None
+        may = viewer is not None and await a2a.may_resend(db, viewer, q)
         out.append(ProjectWaitOut(
             question_id=q.id, ref=a2a.ref_of(project, q), project_key=project.key, title=q.title, status=q.status,
             can_answer=viewer is not None and await a2a.can_answer_question(db, viewer, q),
             can_withdraw=viewer is not None and await a2a.may_withdraw(db, viewer, q),
+            reason=reason.short if reason else None, waiting_for=waiting_for,
+            can_retry=may and q.status == QuestionStatus.needs_human,
+            can_assign=may and q.status in (QuestionStatus.needs_human, QuestionStatus.queued),
+            resends_left=max(0, routing.RESEND_LIMIT - q.resends),
         ))
     return out
 

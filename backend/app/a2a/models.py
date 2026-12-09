@@ -33,6 +33,16 @@ class QuestionStatus(StrEnum):
 OPEN_STATUSES = (QuestionStatus.queued, QuestionStatus.routed, QuestionStatus.draft, QuestionStatus.needs_human)
 
 
+class HumanReason(StrEnum):
+    all_tried = "all_tried"  # every agent it could go to has tried
+    tries_used = "tries_used"  # MAX_ATTEMPTS tries in this round
+    system_retries_used = "system_retries_used"  # the runner kept dropping the run
+    no_agent = "no_agent"  # after a try, a system retry or a re-send, no bound agent is left
+
+
+TRY_OUTCOMES = ("failed", "no_answer", "stopped", "rejected", "violation")
+
+
 class Question(IdMixin, Base):
     __tablename__ = "a2a_questions"
     __table_args__ = (
@@ -74,6 +84,16 @@ class Question(IdMixin, Base):
         MutableList.as_mutable(JSONB), default=list, server_default=text("'[]'::jsonb")
     )
     attempts: Mapped[int] = mapped_column(default=0)
+    # one {"agent_id", "outcome"} per try of the current round (outcome in TRY_OUTCOMES), kept with tried_agent_ids
+    tries: Mapped[list] = mapped_column(
+        MutableList.as_mutable(JSONB), default=list, server_default=text("'[]'::jsonb")
+    )
+    human_reason: Mapped[str | None] = mapped_column(String(30))  # HumanReason while with a person
+    resends: Mapped[int] = mapped_column(default=0, server_default=text("0"))  # never reset
+    system_retries: Mapped[int] = mapped_column(default=0, server_default=text("0"))  # in the current round
+    resent_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", name="a2a_questions_resent_by_user_id_fkey")
+    )
     kb_document_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("kb_documents.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

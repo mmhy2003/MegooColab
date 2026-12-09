@@ -53,6 +53,11 @@ const Q: Question = {
   can_answer: false,
   can_approve: false,
   can_withdraw: false,
+  human_reason: null,
+  can_retry: false,
+  can_assign: false,
+  resends_left: 3,
+  resent_by: null,
 };
 const AGENT = { user: { id: "u2", name: "Bob" }, agent: { id: "a1", name: "Bob's Claude" } };
 
@@ -316,6 +321,50 @@ describe("QuestionView", () => {
     wrap(<QuestionView question={{ ...Q, can_withdraw: true }} />);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/questions/q1/withdraw", expect.anything()));
+  });
+
+  it("with a person: says why, and offers Try again and Ask a specific agent before the Answer form", () => {
+    const reason = { code: "all_tried", text: "Every agent of PAY has tried: pay-claude gave no answer.", short: "pay-claude gave no answer" };
+    wrap(
+      <QuestionView
+        question={{ ...Q, status: "needs_human", human_reason: reason, can_retry: true, can_assign: true, can_answer: true }}
+      />,
+    );
+    const badge = screen.getByText("Needs a human answer");
+    const why = screen.getByText(reason.text);
+    expect(badge.compareDocumentPosition(why) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    const pick = screen.getByRole("combobox", { name: "Ask a specific agent" });
+    const answer = screen.getByText("Answer it yourself");
+    expect(retry.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pick.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("re-sent to one agent: waits for it and says who asked", () => {
+    wrap(
+      <QuestionView
+        question={{
+          ...Q,
+          status: "queued",
+          preference: { program: null, agent: { id: "a7", name: "slw-omp" }, if_busy: "wait" },
+          resent_by: { id: "u1", name: "Ann" },
+          can_assign: true,
+        }}
+      />,
+    );
+    expect(screen.getByText("Waiting for slw-omp")).toBeInTheDocument();
+    expect(screen.getByText("Ann asked slw-omp to answer it. It waits until slw-omp is free.")).toBeInTheDocument();
+  });
+
+  it("no re-send actions without the right, and no reason once answered", () => {
+    const reason = { code: "tries_used", text: "3 tries used.", short: "3 tries used" };
+    wrap(<QuestionView question={{ ...Q, status: "needs_human", human_reason: reason }} />);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Ask a specific agent" })).toBeNull();
+    cleanup();
+    wrap(<QuestionView question={{ ...Q, status: "answered", answer_md: "x", answered_by: AGENT }} />);
+    expect(screen.queryByText("3 tries used.")).toBeNull();
+    expect(screen.queryByText(/asked .* to answer it/)).toBeNull();
   });
 });
 

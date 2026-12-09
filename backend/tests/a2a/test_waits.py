@@ -405,11 +405,30 @@ async def test_workflow_out_lists_project_waits_with_viewer_rights(db, tc_factor
     q = await _q(qid)
     project = await db.get(Project, q.target_project_id)
     assert w == {"question_id": str(qid), "ref": service.ref_of(project, q), "project_key": project.key,
-                 "title": q.title, "status": "queued", "can_answer": True, "can_withdraw": True}
+                 "title": q.title, "status": "queued", "can_answer": True, "can_withdraw": True,
+                 "reason": None, "waiting_for": None, "can_retry": False, "can_assign": True, "resends_left": 3}
     member = await _member(db, tc)
     _login(tc, member)
     [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
     assert w["can_withdraw"] is False
+
+
+async def test_project_waits_say_why_and_who_it_waits_for(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, [qid] = await _waiting_on(db, tc)
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        q.status, q.human_reason, q.attempts = "needs_human", "tries_used", 3
+        await s.commit()
+    [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
+    assert (w["reason"], w["waiting_for"], w["can_retry"], w["can_assign"]) == ("3 tries used", None, True, True)
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        q.status, q.human_reason = "queued", None
+        q.prefer_agent_id, q.prefer_only = uuid.UUID(b.agent["id"]), True
+        await s.commit()
+    [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
+    assert (w["reason"], w["waiting_for"], w["can_retry"], w["can_assign"]) == (None, b.agent["name"], False, True)
 
 
 async def test_chat_out_state_waiting_answer_and_refs(client, db):
@@ -487,3 +506,32 @@ async def test_attempts_running_out_tells_asker(db, tc_factory):
         await s.commit()
     assert (await _q(qid)).status == "needs_human"
     assert [n.title.endswith("to answer.") for n in await _told(b.task_id)] == [True]
+
+
+async def test_a_resent_question_going_to_a_person_again_tells_people_again(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, [qid] = await _waiting_on(db, tc)
+    async with SessionLocal() as s:
+        from app.agents.models import AgentBinding
+
+        target = (await s.get(Question, qid)).target_project_id
+        bound = (await s.execute(select(AgentBinding.agent_id).where(AgentBinding.project_id == target))).scalars()
+        tried = [str(a) for a in bound] + [str(uuid.uuid4())]
+        await s.execute(update(Question).where(Question.id == qid).values(tried_agent_ids=tried))
+        await s.commit()
+    async with SessionLocal() as s:
+        await routing.route_question(s, qid)
+        await s.commit()
+    q = await _q(qid)
+    assert q.asker_human_notified_at is not None and q.waiting_notified_at is not None
+    assert len(await _told(b.task_id)) == 1
+    async with SessionLocal() as s:  # a person read the notice, re-sent it, and every agent tried again
+        await s.execute(update(Notification).where(Notification.task_id == b.task_id)
+                        .values(read_at=datetime.now(UTC)))
+        await s.execute(update(Question).where(Question.id == qid).values(status="queued", resends=1))
+        await s.commit()
+    async with SessionLocal() as s:
+        await routing.route_question(s, qid)
+        await s.commit()
+    assert (await _q(qid)).status == "needs_human"
+    assert [n.title.endswith("to answer.") for n in await _told(b.task_id)] == [True, True]

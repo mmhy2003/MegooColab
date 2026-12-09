@@ -4,6 +4,7 @@ import { Hourglass } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { ResendActions } from "@/components/questions/ResendActions";
 import { Button } from "@/components/ui/Button";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { api } from "@/lib/api";
@@ -67,10 +68,21 @@ export function ProjectWaitBanner({
               <span className="min-w-0 wrap-anywhere">{w.title}</span>
             </p>
             <p className={`text-xs ${w.status === "needs_human" ? "text-amber" : "text-muted-foreground"}`}>
-              {waitStatusLine(w.status, w.project_key)}
+              {waitStatusLine(w.status, w.project_key, w.waiting_for)}
+              {w.reason && `: ${w.reason}`}
             </p>
-            {(w.can_answer || w.can_withdraw) && (
-              <p className="flex gap-3 text-xs">
+            {(w.can_answer || w.can_withdraw || w.can_retry || w.can_assign) && (
+              <div className="flex flex-wrap items-start gap-3 text-xs">
+                <ResendActions
+                  variant="links"
+                  questionId={w.question_id}
+                  targetKey={w.project_key}
+                  status={w.status}
+                  canRetry={w.can_retry}
+                  canAssign={w.can_assign}
+                  resendsLeft={w.resends_left}
+                  onChanged={onChanged}
+                />
                 {w.can_answer && (
                   <Link href={`/questions/${w.question_id}`} className="text-cyan-ink underline">
                     Answer it yourself
@@ -95,7 +107,7 @@ export function ProjectWaitBanner({
                     Withdraw
                   </button>
                 )}
-              </p>
+              </div>
             )}
           </li>
         ))}
