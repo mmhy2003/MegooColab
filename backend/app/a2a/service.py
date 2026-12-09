@@ -16,13 +16,14 @@ from app.a2a.access import (
     can_read_question,
     open_question_count,
 )
-from app.a2a.models import OPEN_STATUSES, Question, QuestionStatus
+from app.a2a.models import OPEN_STATUSES, HumanReason, Question, QuestionStatus
 from app.a2a.schemas import (
     BODY_MAX,
     CONTEXT_MAX,
     Citation,
     Draft,
     FollowUpRef,
+    HumanReasonOut,
     Preference,
     QuestionOut,
     Ref,
@@ -336,6 +337,11 @@ async def may_withdraw(db: AsyncSession, user: User, q: Question) -> bool:
     return q.from_task_id is not None and await can_act_on_task(db, user, q.from_task_id)
 
 
+async def may_resend(db: AsyncSession, user: User, q: Question) -> bool:
+    """The asker, anyone who may answer for the target project, and anyone who may act on the asking task."""
+    return await may_withdraw(db, user, q) or await can_answer_question(db, user, q)
+
+
 async def withdraw(db: AsyncSession, user: User, q: Question) -> Question:
     q = await lock_question(db, q.id)
     if not await may_withdraw(db, user, q):
@@ -427,6 +433,38 @@ async def _follow_up_ref(db: AsyncSession, q: Question) -> FollowUpRef | None:
     return FollowUpRef(id=earlier.id, ref=ref_of(await db.get(Project, earlier.target_project_id), earlier))
 
 
+OUTCOME_WORDS = {"failed": "failed", "no_answer": "gave no answer", "stopped": "was stopped by its owner",
+                 "rejected": "had its draft rejected", "violation": "changed files in a read-only session"}
+
+
+async def human_reason(db: AsyncSession, q: Question) -> HumanReasonOut | None:
+    """Why the question is with a person, in words; None while it isn't."""
+    from app.a2a.routing import SYSTEM_RETRY_CAP  # local: routing imports this module
+
+    if q.status != QuestionStatus.needs_human or q.human_reason is None:
+        return None
+    key = (await db.get(Project, q.target_project_id)).key
+    code = q.human_reason
+    if code == HumanReason.all_tried and q.tries:
+        parts = []
+        for t in q.tries:
+            agent = await db.get(Agent, uuid.UUID(t["agent_id"]))
+            parts.append(f"{agent.name if agent else 'a removed agent'} {OUTCOME_WORDS.get(t['outcome'], 'tried')}")
+        tries = ", ".join(parts)
+        who = "Every agent it was sent to" if q.prefer_only else f"Every agent of {key}"
+        text, short = f"{who} has tried: {tries}.", tries
+    elif code == HumanReason.all_tried:
+        text, short = f"Every agent of {key} has tried.", "every agent has tried"
+    elif code == HumanReason.tries_used:
+        text, short = f"{q.attempts} tries used.", f"{q.attempts} tries used"
+    elif code == HumanReason.system_retries_used:
+        text = f"The runner kept dropping the run ({SYSTEM_RETRY_CAP} system retries)."
+        short = "the runner kept dropping the run"
+    else:
+        text, short = f"No agent of {key} can answer it.", f"no agent of {key} can answer it"
+    return HumanReasonOut(code=code, text=text, short=short)
+
+
 async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut:
     project = await db.get(Project, q.target_project_id)
     task = await db.get(Task, q.from_task_id) if q.from_task_id else None
@@ -440,7 +478,11 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         agent = await db.get(Agent, q.draft_agent_id) if q.draft_agent_id else None
         draft = Draft(answer_md=q.draft_md, citations=[Citation(**c) for c in q.draft_citations or []],
                       agent=Ref(id=agent.id, name=agent.name) if agent else None)
+    from app.a2a.routing import RESEND_LIMIT  # local: routing imports this module
+
     is_open = q.status in OPEN_STATUSES
+    resendable = q.status in (QuestionStatus.needs_human, QuestionStatus.queued) and await may_resend(db, user, q)
+    resent_by = await db.get(User, q.resent_by_user_id) if q.resent_by_user_id else None
     return QuestionOut(
         id=q.id, ref=ref_of(project, q), target=Target(key=project.key, name=project.name), title=q.title,
         body=q.body, context=q.context, status=q.status, answer_md=q.answer_md,
@@ -452,7 +494,10 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         kb_document_id=q.kb_document_id,
         kb_document_readable=await _kb_document_readable(db, user, q), created_at=q.created_at, answered_at=q.answered_at,
         can_answer=is_open and await can_answer_question(db, user, q), can_approve=approver,
-        can_withdraw=is_open and await may_withdraw(db, user, q),
+        can_withdraw=is_open and await may_withdraw(db, user, q), human_reason=await human_reason(db, q),
+        can_retry=resendable and q.status == QuestionStatus.needs_human, can_assign=resendable,
+        resends_left=max(0, RESEND_LIMIT - q.resends),
+        resent_by=Ref(id=resent_by.id, name=resent_by.name) if resent_by else None,
     )
 
 
