@@ -41,6 +41,7 @@ class AgentPatch(BaseModel):
     name: NoNulStr | None = Field(default=None, min_length=1, max_length=200)
     answer_mode: AnswerMode | None = None
     max_concurrent_runs: MaxRuns | None = None
+    answers_first: bool | None = None  # only when sent
     runner_token_id: uuid.UUID | None = None  # only when sent: null unlinks
     model: ModelName | None = None  # only when sent: null or blank goes back to the program's default
     effort: EffortName | None = None  # only when sent: null or blank goes back to the model's default
@@ -97,6 +98,7 @@ class AgentOut(BaseModel):
     program: AgentProgram
     answer_mode: AnswerMode
     max_concurrent_runs: int
+    answers_first: bool = False  # questions from other projects go to it before agents without it
     owner: UserOut
     status: str  # busy: every one of its max_concurrent_runs slots is taken
     running: int = 0  # its running runs; above max_concurrent_runs after the owner lowered it
