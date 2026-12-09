@@ -14,7 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.a2a import prompts
-from app.a2a.models import Question, QuestionStatus
+from app.a2a.models import HumanReason, Question, QuestionStatus
 from app.agent_runs.models import ACTIVE_STATUSES, AgentRun, RunStatus
 from app.agent_runs.tokens import issue_run_token
 from app.agents.models import Agent, AgentBinding, AgentProgram
@@ -134,14 +134,33 @@ async def _untried_bound(db: AsyncSession, q: Question) -> bool:
     return any(a.id not in tried and (not q.prefer_only or preferred(q, a)) for a in agents)
 
 
+async def _to_human(db: AsyncSession, q: Question, reason: HumanReason) -> None:
+    """The question goes to a person: why, the live views, and both notices (sent again after a re-send)."""
+    if q.resends:
+        q.waiting_notified_at = None
+        q.asker_human_notified_at = None
+    q.status = QuestionStatus.needs_human
+    q.human_reason = reason
+    await db.flush()
+    from app.a2a.service import notify, notify_waiting
+
+    await notify(db, q)
+    await notify_waiting(db, q)
+    from app.a2a import waits  # local: waits imports the engine
+
+    await waits.notify_asker(db, q, "human")  # the asking task waits on a person now
+
+
 async def _earlier(db: AsyncSession, q: Question) -> list[Question]:
     from app.a2a.service import follow_up_chain  # local: the service imports this module
 
     return await follow_up_chain(db, q)
 
 
-async def route_question(db: AsyncSession, question_id: uuid.UUID) -> AgentRun | None:
-    """Queues an answering run on the best candidate. The caller commits, then dispatches (DISPATCH_KEY)."""
+async def route_question(db: AsyncSession, question_id: uuid.UUID,
+                         skip_agent_id: uuid.UUID | None = None) -> AgentRun | None:
+    """Queues an answering run on the best candidate, leaving out `skip_agent_id` for this pass (it may answer on
+    the next one). The caller commits, then dispatches (DISPATCH_KEY)."""
     q = (
         await db.execute(
             select(Question).where(Question.id == question_id).with_for_update()
@@ -150,20 +169,12 @@ async def route_question(db: AsyncSession, question_id: uuid.UUID) -> AgentRun |
     ).scalar_one_or_none()
     if q is None or q.status != QuestionStatus.queued:
         return None
-    found = await candidates(db, q)
+    found = [a for a in await candidates(db, q) if a.id != skip_agent_id]
     agent = await _claim_slot(db, found)
     if agent is None:
-        if q.tried_agent_ids and not await _untried_bound(db, q):
-            # every agent that could answer has tried (or had a draft rejected): ask a human (A2A-5)
-            q.status = QuestionStatus.needs_human
-            await db.flush()
-            from app.a2a.service import notify, notify_waiting
-
-            await notify(db, q)
-            await notify_waiting(db, q)
-            from app.a2a import waits  # local: waits imports the engine
-
-            await waits.notify_asker(db, q, "human")  # the asking task waits on a person now
+        if (q.tried_agent_ids or q.system_retries or q.resends) and not await _untried_bound(db, q):
+            # every agent that could answer has tried (or had a draft rejected), or none is left: ask a human (A2A-5)
+            await _to_human(db, q, HumanReason.all_tried if q.tried_agent_ids else HumanReason.no_agent)
         return None  # otherwise it waits for a runner
     project = await db.get(Project, q.target_project_id)
     run = AgentRun(
@@ -347,16 +358,13 @@ async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
         tried.append(str(run.agent_id))
     q.tried_agent_ids = tried
     q.attempts += 1
-    q.status = QuestionStatus.needs_human if q.attempts >= MAX_ATTEMPTS else QuestionStatus.queued
+    if q.attempts >= MAX_ATTEMPTS:
+        await _to_human(db, q, HumanReason.tries_used)
+        return
+    q.status = QuestionStatus.queued
     await db.flush()
-    from app.a2a.service import notify, notify_waiting
+    from app.a2a.service import notify
 
     await notify(db, q)
-    if q.status == QuestionStatus.needs_human:
-        await notify_waiting(db, q)
-        from app.a2a import waits  # local: waits imports the engine
-
-        await waits.notify_asker(db, q, "human")  # the asking task waits on a person now
-    if q.status == QuestionStatus.queued:
-        await route_question(db, q.id)
+    await route_question(db, q.id)
 

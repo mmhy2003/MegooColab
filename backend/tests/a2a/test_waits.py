@@ -487,3 +487,32 @@ async def test_attempts_running_out_tells_asker(db, tc_factory):
         await s.commit()
     assert (await _q(qid)).status == "needs_human"
     assert [n.title.endswith("to answer.") for n in await _told(b.task_id)] == [True]
+
+
+async def test_a_resent_question_going_to_a_person_again_tells_people_again(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, [qid] = await _waiting_on(db, tc)
+    async with SessionLocal() as s:
+        from app.agents.models import AgentBinding
+
+        target = (await s.get(Question, qid)).target_project_id
+        bound = (await s.execute(select(AgentBinding.agent_id).where(AgentBinding.project_id == target))).scalars()
+        tried = [str(a) for a in bound] + [str(uuid.uuid4())]
+        await s.execute(update(Question).where(Question.id == qid).values(tried_agent_ids=tried))
+        await s.commit()
+    async with SessionLocal() as s:
+        await routing.route_question(s, qid)
+        await s.commit()
+    q = await _q(qid)
+    assert q.asker_human_notified_at is not None and q.waiting_notified_at is not None
+    assert len(await _told(b.task_id)) == 1
+    async with SessionLocal() as s:  # a person read the notice, re-sent it, and every agent tried again
+        await s.execute(update(Notification).where(Notification.task_id == b.task_id)
+                        .values(read_at=datetime.now(UTC)))
+        await s.execute(update(Question).where(Question.id == qid).values(status="queued", resends=1))
+        await s.commit()
+    async with SessionLocal() as s:
+        await routing.route_question(s, qid)
+        await s.commit()
+    assert (await _q(qid)).status == "needs_human"
+    assert [n.title.endswith("to answer.") for n in await _told(b.task_id)] == [True, True]

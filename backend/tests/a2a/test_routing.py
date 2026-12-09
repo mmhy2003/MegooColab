@@ -332,3 +332,68 @@ async def test_shutting_down_is_kept_as_the_runs_reason(client, db):
         assert run.reason == "shutting_down"
     finally:
         _cleanup(m1)
+
+
+async def _set(qid, **values):
+    from sqlalchemy import update
+
+    async with SessionLocal() as s:
+        await s.execute(update(Question).where(Question.id == qid).values(**values))
+        await s.commit()
+
+
+async def _route(qid, **kw):
+    async with SessionLocal() as s:
+        run = await routing.route_question(s, qid, **kw)
+        await s.commit()
+        return run
+
+
+async def test_every_agent_tried_stores_all_tried(client, db):
+    m1, _m2, asker = await _world(client, db)
+    agent = await _agent(client, m1)
+    qid = await _question(db, asker)
+    await _set(qid, tried_agent_ids=[agent["id"]])
+    await _route(qid)
+    q = await db.get(Question, qid, populate_existing=True)
+    assert (q.status, q.human_reason) == (QuestionStatus.needs_human, "all_tried")
+
+
+async def test_after_a_resend_no_bound_agent_goes_to_a_person_with_no_agent(client, db):
+    _m1, _m2, asker = await _world(client, db)
+    qid = await _question(db, asker)
+    await _set(qid, resends=1)
+    await _route(qid)
+    q = await db.get(Question, qid, populate_existing=True)
+    assert (q.status, q.human_reason) == (QuestionStatus.needs_human, "no_agent")
+
+
+async def test_a_system_retry_with_no_agent_left_goes_to_a_person(client, db):
+    _m1, _m2, asker = await _world(client, db)
+    qid = await _question(db, asker)
+    await _set(qid, system_retries=1)
+    await _route(qid)
+    q = await db.get(Question, qid, populate_existing=True)
+    assert (q.status, q.human_reason) == (QuestionStatus.needs_human, "no_agent")
+
+
+async def test_skip_agent_id_leaves_that_agent_out_for_this_step(client, db):
+    m1, m2, asker = await _world(client, db)
+    first, second = await _agent(client, m1), await _agent(client, m2)
+    await _online(m1, first)
+    await _online(m2, second)
+    try:
+        project_id = (await db.execute(select(AgentBinding.project_id))).scalars().first()
+        q1 = Question(target_project_id=project_id, number=101, asked_by_user_id=asker.id, title="t", body="b")
+        q2 = Question(target_project_id=project_id, number=102, asked_by_user_id=asker.id, title="t", body="b",
+                      system_retries=1)
+        db.add_all([q1, q2])
+        await db.commit()
+        run = await _route(q1.id, skip_agent_id=uuid.UUID(first["id"]))
+        assert str(run.agent_id) == second["id"]
+        # the other agent is busy now: with the only free one skipped, it waits rather than going to a person
+        assert await _route(q2.id, skip_agent_id=uuid.UUID(first["id"])) is None
+        q = await db.get(Question, q2.id, populate_existing=True)
+        assert (q.status, q.human_reason) == (QuestionStatus.queued, None)
+    finally:
+        _cleanup(m1, m2)
