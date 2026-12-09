@@ -53,6 +53,15 @@ describe("ActivityThread", () => {
     expect(rows[2]).toContain("Ahmed Ali asked QBB a follow-up to Q3 (Q4)");
   });
 
+  it("says a question was sent back to the asked project's agents", () => {
+    const toAny: ActivityItem = { type: "event", id: "e11", at: "2026-10-22T10:10:00Z", actor, kind: "question_resent", data: { question_id: "q7", target_key: "SLW", number: 7, agent_name: null } };
+    const toOne: ActivityItem = { type: "event", id: "e12", at: "2026-10-22T10:11:00Z", actor, kind: "question_resent", data: { question_id: "q7", target_key: "SLW", number: 7, agent_name: "slw-omp" } };
+    render(<ActivityThread items={[toAny, toOne]} columnNames={columnNames} userNames={userNames} />);
+    const rows = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(rows[0]).toContain("Ahmed Ali sent Q7 back to SLW's agents");
+    expect(rows[1]).toContain("Ahmed Ali asked slw-omp to answer Q7");
+  });
+
   it("says an agent was assigned, not that the task was unassigned", () => {
     const toAgent: ActivityItem = { type: "event", id: "e7", at: "2026-10-22T10:06:00Z", actor, kind: "assigned", data: { from: null, to: null, to_agent: "a1" } };
     render(<ActivityThread items={[toAgent]} columnNames={columnNames} userNames={userNames} agentNames={new Map([["a1", "Ahmed's Claude Code"]])} />);
