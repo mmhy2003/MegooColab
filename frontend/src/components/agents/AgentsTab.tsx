@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { AgentMenu } from "@/components/agents/AgentMenu";
 import { AgentStatusDot } from "@/components/agents/AgentStatusDot";
+import { AnswersFirstField } from "@/components/agents/AnswersFirstField";
 import { MachineField } from "@/components/agents/MachineField";
 import { ModelField } from "@/components/agents/ModelField";
 import { ProjectBindings } from "@/components/agents/ProjectBindings";
@@ -48,14 +49,19 @@ function AgentDetails({
   const [stageNote, setStageNote] = useState<string | null>(null);
   const stages = (agent.stage_models ?? {}) as StageModels;
   const runs = runsLabel(agent.running ?? 0, agent.max_concurrent_runs);
-  const patch = async (json: Record<string, unknown>) => {
+  const save = async (json: Record<string, unknown>) => {
     setError(null);
     try {
       await api(`/api/agents/${agent.id}`, { method: "PATCH", json });
       await onChanged();
+      return true;
     } catch (err) {
       setError(errorMessage(err));
+      return false;
     }
+  };
+  const patch = async (json: Record<string, unknown>) => {
+    await save(json);
   };
   const headingId = `agent-${agent.id}`;
   return (
@@ -117,6 +123,7 @@ function AgentDetails({
             running={agent.running ?? 0}
             onSave={(n) => patch({ max_concurrent_runs: n })}
           />
+          <AnswersFirstField value={agent.answers_first ?? false} onSave={(next) => save({ answers_first: next })} />
         </div>
       </div>
       <StageModelsField
@@ -183,6 +190,9 @@ export function AgentsTab({
                 title={
                   <>
                     <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                    {a.answers_first && (
+                      <Badge tone="cyan" title="Questions from other projects go to this agent first.">Answers questions</Badge>
+                    )}
                     {runs && <span className="text-xs font-normal text-muted-foreground">{runs}</span>}
                     <AgentStatusDot status={a.status} />
                   </>

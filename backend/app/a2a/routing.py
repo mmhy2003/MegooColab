@@ -76,7 +76,7 @@ def preferred(q: Question, agent: Agent) -> bool:
 async def candidates(db: AsyncSession, q: Question) -> list[Agent]:
     """Bound agents of the target project's members, on a live runner that can run answering sessions, with a
     free slot, not tried for this question; the asker's choice first (only it, when the question waits for it),
-    then the least busy."""
+    then the agents whose owner ticked "Answers questions first", then the least busy."""
     tried = {uuid.UUID(t) for t in q.tried_agent_ids or []}
     agents = (
         await db.execute(
@@ -85,7 +85,7 @@ async def candidates(db: AsyncSession, q: Question) -> list[Agent]:
             .where(AgentBinding.project_id == q.target_project_id, owner_can_access(q.target_project_id))
         )
     ).scalars().all()
-    out: list[tuple[int, uuid.UUID, Agent]] = []
+    out: list[tuple[bool, bool, int, uuid.UUID, Agent]] = []
     for a in agents:
         if a.id in tried or not registry.is_available(a.id):
             continue
@@ -98,8 +98,8 @@ async def candidates(db: AsyncSession, q: Question) -> list[Agent]:
         running = await active_runs(db, a.id)
         if running >= a.max_concurrent_runs:
             continue
-        out.append((not preferred(q, a), running, a.id, a))
-    return [a for *_, a in sorted(out, key=lambda t: (t[0], t[1], str(t[2])))]
+        out.append((not preferred(q, a), not a.answers_first, running, a.id, a))
+    return [a for *_, a in sorted(out, key=lambda t: (t[0], t[1], t[2], str(t[3])))]
 
 
 async def active_runs(db: AsyncSession, agent_id: uuid.UUID) -> int:

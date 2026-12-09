@@ -183,4 +183,43 @@ describe("AgentsTab", () => {
     expect(screen.getByText("No agents yet.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Runner" })).toHaveAttribute("href", "/settings/agents?tab=runner");
   });
+
+  it("ticking Answers questions first saves it and reloads", async () => {
+    search = `agent=${AGENTS[0].id}`;
+    show();
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Answers questions first" }));
+    expect(sent("PATCH")).toEqual({ url: `/api/agents/${AGENTS[0].id}`, body: { answers_first: true } });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("the tick shows the stored value and a failed save shows the error, not Saved", async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === "PATCH" ? new Response(JSON.stringify({ detail: "agent_not_found" }), { status: 404 }) : new Response("[]"),
+    );
+    search = "agent=a1";
+    show([agent({ answers_first: true })]);
+    const box = await screen.findByRole("checkbox", { name: "Answers questions first" });
+    expect(box).toBeChecked();
+    await userEvent.click(box);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+    expect(box).toBeChecked();
+  });
+
+  it("badges every ticked agent's row and no other", async () => {
+    show([
+      agent({ answers_first: true }),
+      agent({ id: "a2", name: "Mo's Codex", program: "codex", answers_first: true }),
+      agent({ id: "a3", name: "Mo's OMP", program: "omp" }),
+    ]);
+    const badges = await screen.findAllByText("Answers questions");
+    expect(badges).toHaveLength(2);
+    const rowOf = (name: string) => screen.getAllByText(name).map((el) => el.closest("li")).find(Boolean)!;
+    expect(within(rowOf("Mo's Claude Code")).getByText("Answers questions")).toHaveAttribute(
+      "title", "Questions from other projects go to this agent first.",
+    );
+    expect(within(rowOf("Mo's Codex")).getByText("Answers questions")).toBeInTheDocument();
+    expect(within(rowOf("Mo's OMP")).queryByText("Answers questions")).not.toBeInTheDocument();
+  });
 });

@@ -292,6 +292,7 @@ async def _base_fields(db: AsyncSession, agents: list[Agent], viewer: User) -> l
             "program": a.program,
             "answer_mode": a.answer_mode,
             "max_concurrent_runs": a.max_concurrent_runs,
+            "answers_first": a.answers_first,
             "owner": UserOut.model_validate(owners[a.owner_id]),
             "status": statuses[a.id],
             "running": running.get(a.id, 0),

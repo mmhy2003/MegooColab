@@ -4308,6 +4308,11 @@ export interface components {
             answer_mode: components["schemas"]["AnswerMode"];
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
+            /**
+             * Answers First
+             * @default false
+             */
+            answers_first: boolean;
             owner: components["schemas"]["UserOut"];
             /** Status */
             status: string;
@@ -4504,6 +4509,11 @@ export interface components {
             answer_mode: components["schemas"]["AnswerMode"];
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
+            /**
+             * Answers First
+             * @default false
+             */
+            answers_first: boolean;
             owner: components["schemas"]["UserOut"];
             /** Status */
             status: string;
@@ -4550,6 +4560,8 @@ export interface components {
             answer_mode?: components["schemas"]["AnswerMode"] | null;
             /** Max Concurrent Runs */
             max_concurrent_runs?: number | null;
+            /** Answers First */
+            answers_first?: boolean | null;
             /** Runner Token Id */
             runner_token_id?: string | null;
             /** Model */
@@ -7085,6 +7097,11 @@ export interface components {
             answer_mode: components["schemas"]["AnswerMode"];
             /** Max Concurrent Runs */
             max_concurrent_runs: number;
+            /**
+             * Answers First
+             * @default false
+             */
+            answers_first: boolean;
             owner: components["schemas"]["UserOut"];
             /** Status */
             status: string;
