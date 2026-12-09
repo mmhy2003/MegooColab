@@ -6,17 +6,19 @@ import { useState } from "react";
 
 import { AnswerForm } from "@/components/questions/AnswerForm";
 import { DraftReview } from "@/components/questions/DraftReview";
+import { ResendActions } from "@/components/questions/ResendActions";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
-import { citationText, preferenceLine, type Question, type QuestionStatus, questionKeys, STATUS_TONE, statusLine } from "@/lib/questions";
+import { citationText, preferenceLine, type Question, type QuestionStatus, questionKeys, STATUS_TONE, statusLine, waitingAgent } from "@/lib/questions";
 
 /** A question, where it stands, and its answer with the code it cites. */
 export function QuestionView({ question: q }: { question: Question }) {
   const client = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const waitsFor = q.status === "queued" ? waitingAgent(q) : null;
 
   return (
     <div className="space-y-6">
@@ -41,6 +43,12 @@ export function QuestionView({ question: q }: { question: Question }) {
         <p>
           <Badge tone={STATUS_TONE[q.status as QuestionStatus] ?? "muted"}>{statusLine(q)}</Badge>
         </p>
+        {q.human_reason && <p className="text-xs text-muted-foreground">{q.human_reason.text}</p>}
+        {waitsFor && q.resent_by && (
+          <p className="text-xs text-muted-foreground">
+            {`${q.resent_by.name} asked ${waitsFor} to answer it. It waits until ${waitsFor} is free.`}
+          </p>
+        )}
         {q.status === "queued" && q.reject_reason && (
           <p className="text-xs text-muted-foreground">A draft was rejected: {q.reject_reason}</p>
         )}
@@ -80,6 +88,15 @@ export function QuestionView({ question: q }: { question: Question }) {
       )}
 
       <DraftReview key={q.draft?.answer_md ?? ""} question={q} />
+      <ResendActions
+        variant="buttons"
+        questionId={q.id}
+        targetKey={q.target.key}
+        status={q.status}
+        canRetry={q.can_retry}
+        canAssign={q.can_assign}
+        resendsLeft={q.resends_left}
+      />
       <AnswerForm question={q} />
 
       {q.can_withdraw && (

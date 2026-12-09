@@ -194,7 +194,8 @@ describe("RoundDivider", () => {
 describe("ChatProjectWait", () => {
   it("shows the waiting banner when the latest round waits for another project's answer", async () => {
     const wait = { question_id: "q3", ref: "ANS-Q3", project_key: "ANS", title: "Which header?", status: "routed",
-                   can_answer: false, can_withdraw: true };
+                   can_answer: false, can_withdraw: true, reason: null, waiting_for: null, can_retry: false,
+                   can_assign: false, resends_left: 3 };
     stubFetch({ "/workflow": { status: "waiting_human", needs: "project_answer", project_waits: [wait] } });
     const c = chat({ state: "waiting_answer", waiting_on: ["ANS-Q3"], can_act: true });
     withClient(<ChatProjectWait chat={c} round={c.rounds[c.rounds.length - 1]} />);

@@ -16,14 +16,16 @@ from app.a2a.access import (
     can_read_question,
     open_question_count,
 )
-from app.a2a.models import OPEN_STATUSES, Question, QuestionStatus
+from app.a2a.models import OPEN_STATUSES, HumanReason, Question, QuestionStatus
 from app.a2a.schemas import (
     BODY_MAX,
     CONTEXT_MAX,
     Citation,
     Draft,
     FollowUpRef,
+    HumanReasonOut,
     Preference,
+    QuestionAgent,
     QuestionOut,
     Ref,
     Suggestion,
@@ -336,6 +338,11 @@ async def may_withdraw(db: AsyncSession, user: User, q: Question) -> bool:
     return q.from_task_id is not None and await can_act_on_task(db, user, q.from_task_id)
 
 
+async def may_resend(db: AsyncSession, user: User, q: Question) -> bool:
+    """The asker, anyone who may answer for the target project, and anyone who may act on the asking task."""
+    return await may_withdraw(db, user, q) or await can_answer_question(db, user, q)
+
+
 async def withdraw(db: AsyncSession, user: User, q: Question) -> Question:
     q = await lock_question(db, q.id)
     if not await may_withdraw(db, user, q):
@@ -352,6 +359,83 @@ async def withdraw(db: AsyncSession, user: User, q: Question) -> Question:
     await audit.record(db, "a2a.question.withdrawn", actor_id=user.id, target_type="question", target_id=q.id)
     await notify(db, q)
     await db.flush()
+    return q
+
+
+def _new_round(q: Question, user: User) -> None:
+    q.attempts, q.system_retries, q.human_reason = 0, 0, None
+    q.resends += 1
+    q.resent_by_user_id = user.id
+    q.status = QuestionStatus.queued
+
+
+async def _record_resend(db: AsyncSession, user: User, q: Question, action: str, agent: Agent | None) -> None:
+    """Audit (`a2a.question.retried` / `a2a.question.assigned`) and the asking task's `question_resent` event."""
+    project = await db.get(Project, q.target_project_id)
+    data = {"resend": q.resends}
+    if action == "a2a.question.assigned":
+        data["agent_id"] = str(agent.id) if agent else None
+    await audit.record(db, action, actor_id=user.id, target_type="question", target_id=q.id, data=data)
+    if q.from_task_id is not None:
+        from app.tasks.service import record_event  # local: tasks import nothing from a2a
+
+        task = await db.get(Task, q.from_task_id)
+        await record_event(db, task, user.id, "question_resent",
+                           {"question_id": str(q.id), "target_key": project.key, "number": q.number,
+                            "agent_name": agent.name if agent else None})
+
+
+async def retry(db: AsyncSession, user: User, q: Question) -> Question:
+    """"Try again": a question with a person goes back to its project's agents, with a fresh round of tries.
+    The preference is kept. Dispatched by the caller after it commits (engine.dispatch_queued)."""
+    from app.a2a import routing  # local: routing imports this module
+
+    q = await lock_question(db, q.id)
+    if not await may_resend(db, user, q):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    if q.status != QuestionStatus.needs_human:
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_needs_human")
+    if q.resends >= routing.RESEND_LIMIT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "retry_limit")
+    q.tried_agent_ids, q.tries = [], []
+    _new_round(q, user)
+    await _record_resend(db, user, q, "a2a.question.retried", None)
+    await db.flush()
+    await notify(db, q)
+    await routing.route_question(db, q.id)
+    return q
+
+
+async def assign(db: AsyncSession, user: User, q: Question, agent_id: uuid.UUID | None) -> Question:
+    """"Ask a specific agent": the question goes to that agent only, and waits for it while it is offline or busy.
+    With no agent, the preference is removed and any agent of the project may answer, with a fresh round of tries.
+    Dispatched by the caller after it commits (engine.dispatch_queued)."""
+    from app.a2a import routing  # local: routing imports this module
+
+    q = await lock_question(db, q.id)
+    if not await may_resend(db, user, q):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    if q.status not in (QuestionStatus.needs_human, QuestionStatus.queued):
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_assignable")
+    if q.resends >= routing.RESEND_LIMIT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "retry_limit")
+    agent = None
+    if agent_id is not None:
+        agent = next((a for a in await project_agents(db, q.target_project_id) if a.id == agent_id), None)
+        if agent is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "agent_not_available")
+        q.prefer_agent_id, q.prefer_program, q.prefer_only = agent.id, None, True
+        aid = str(agent.id)
+        q.tried_agent_ids = [t for t in q.tried_agent_ids or [] if t != aid]
+        q.tries = [t for t in q.tries or [] if t["agent_id"] != aid]
+    else:
+        q.prefer_agent_id, q.prefer_program, q.prefer_only = None, None, False
+        q.tried_agent_ids, q.tries = [], []
+    _new_round(q, user)
+    await _record_resend(db, user, q, "a2a.question.assigned", agent)
+    await db.flush()
+    await notify(db, q)
+    await routing.route_question(db, q.id)
     return q
 
 
@@ -410,6 +494,21 @@ async def project_agents(db: AsyncSession, project_id: uuid.UUID) -> list[Agent]
     return list(rows.scalars())
 
 
+async def question_agents(db: AsyncSession, q: Question) -> list[QuestionAgent]:
+    """The target project's agents for the re-send picker, by name."""
+    from app.a2a import routing  # local: routing imports this module
+
+    out = []
+    for a in await project_agents(db, q.target_project_id):
+        aid = str(a.id)
+        outcomes = [t["outcome"] for t in q.tries or [] if t["agent_id"] == aid]
+        tried = outcomes[-1] if outcomes else "tried" if aid in (q.tried_agent_ids or []) else None
+        waiting_for = q.status == QuestionStatus.queued and q.prefer_only and q.prefer_agent_id == a.id
+        out.append(QuestionAgent(id=a.id, name=a.name, program=a.program, state=await routing.agent_state(db, a),
+                                 tried=tried, waiting_for=waiting_for))
+    return out
+
+
 async def _preference(db: AsyncSession, q: Question) -> Preference | None:
     if q.prefer_agent_id is None and q.prefer_program is None:
         return None
@@ -427,6 +526,38 @@ async def _follow_up_ref(db: AsyncSession, q: Question) -> FollowUpRef | None:
     return FollowUpRef(id=earlier.id, ref=ref_of(await db.get(Project, earlier.target_project_id), earlier))
 
 
+OUTCOME_WORDS = {"failed": "failed", "no_answer": "gave no answer", "stopped": "was stopped by its owner",
+                 "rejected": "had its draft rejected", "violation": "changed files in a read-only session"}
+
+
+async def human_reason(db: AsyncSession, q: Question) -> HumanReasonOut | None:
+    """Why the question is with a person, in words; None while it isn't."""
+    from app.a2a.routing import SYSTEM_RETRY_CAP  # local: routing imports this module
+
+    if q.status != QuestionStatus.needs_human or q.human_reason is None:
+        return None
+    key = (await db.get(Project, q.target_project_id)).key
+    code = q.human_reason
+    if code == HumanReason.all_tried and q.tries:
+        parts = []
+        for t in q.tries:
+            agent = await db.get(Agent, uuid.UUID(t["agent_id"]))
+            parts.append(f"{agent.name if agent else 'a removed agent'} {OUTCOME_WORDS.get(t['outcome'], 'tried')}")
+        tries = ", ".join(parts)
+        who = "Every agent it was sent to" if q.prefer_only else f"Every agent of {key}"
+        text, short = f"{who} has tried: {tries}.", tries
+    elif code == HumanReason.all_tried:
+        text, short = f"Every agent of {key} has tried.", "every agent has tried"
+    elif code == HumanReason.tries_used:
+        text, short = f"{q.attempts} tries used.", f"{q.attempts} tries used"
+    elif code == HumanReason.system_retries_used:
+        text = f"The runner kept dropping the run ({SYSTEM_RETRY_CAP} system retries)."
+        short = "the runner kept dropping the run"
+    else:
+        text, short = f"No agent of {key} can answer it.", f"no agent of {key} can answer it"
+    return HumanReasonOut(code=code, text=text, short=short)
+
+
 async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut:
     project = await db.get(Project, q.target_project_id)
     task = await db.get(Task, q.from_task_id) if q.from_task_id else None
@@ -440,7 +571,11 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         agent = await db.get(Agent, q.draft_agent_id) if q.draft_agent_id else None
         draft = Draft(answer_md=q.draft_md, citations=[Citation(**c) for c in q.draft_citations or []],
                       agent=Ref(id=agent.id, name=agent.name) if agent else None)
+    from app.a2a.routing import RESEND_LIMIT  # local: routing imports this module
+
     is_open = q.status in OPEN_STATUSES
+    resendable = q.status in (QuestionStatus.needs_human, QuestionStatus.queued) and await may_resend(db, user, q)
+    resent_by = await db.get(User, q.resent_by_user_id) if q.resent_by_user_id else None
     return QuestionOut(
         id=q.id, ref=ref_of(project, q), target=Target(key=project.key, name=project.name), title=q.title,
         body=q.body, context=q.context, status=q.status, answer_md=q.answer_md,
@@ -452,7 +587,10 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         kb_document_id=q.kb_document_id,
         kb_document_readable=await _kb_document_readable(db, user, q), created_at=q.created_at, answered_at=q.answered_at,
         can_answer=is_open and await can_answer_question(db, user, q), can_approve=approver,
-        can_withdraw=is_open and await may_withdraw(db, user, q),
+        can_withdraw=is_open and await may_withdraw(db, user, q), human_reason=await human_reason(db, q),
+        can_retry=resendable and q.status == QuestionStatus.needs_human, can_assign=resendable,
+        resends_left=max(0, RESEND_LIMIT - q.resends),
+        resent_by=Ref(id=resent_by.id, name=resent_by.name) if resent_by else None,
     )
 
 
@@ -586,10 +724,10 @@ async def reject(db: AsyncSession, user: User, q: Question, *, reason: str) -> Q
     reason = strip_nul(reason).strip()[:500]
     if not reason:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_reason")
-    tried = list(q.tried_agent_ids or [])
-    if q.draft_agent_id and str(q.draft_agent_id) not in tried:
-        tried.append(str(q.draft_agent_id))
-    q.tried_agent_ids = tried
+    from app.a2a import routing  # local: routing imports this module
+
+    if q.draft_agent_id:
+        routing.record_try(q, q.draft_agent_id, "rejected")
     q.draft_md, q.draft_citations, q.draft_agent_id = None, [], None
     q.redacted = False  # the next answer is judged on its own
     q.reject_reason = reason
@@ -598,9 +736,7 @@ async def reject(db: AsyncSession, user: User, q: Question, *, reason: str) -> Q
     await audit.record(db, "a2a.answer.rejected", actor_id=user.id, target_type="question", target_id=q.id,
                        data={"reason": reason})
     await notify(db, q)
-    from app.a2a.routing import route_question  # local: routing imports this module
-
-    await route_question(db, q.id)  # dispatched by the caller after it commits (engine.dispatch_queued)
+    await routing.route_question(db, q.id)  # dispatched by the caller after it commits (engine.dispatch_queued)
     return q
 
 

@@ -138,3 +138,12 @@ async def test_question_wait_and_follow_up_columns(client, db):
     await db.commit()
     await db.refresh(q2)
     assert q2.follow_up_of_id is None  # SET NULL
+
+
+async def test_a_new_question_has_no_tries_or_reason(client, db):
+    me, pid, _agent = await _world(client, db)
+    q = await _question(db, pid, me)
+    async with SessionLocal() as s:
+        q = await s.get(Question, q.id)
+    assert q.tries == [] and q.human_reason is None
+    assert (q.resends, q.system_retries, q.resent_by_user_id) == (0, 0, None)

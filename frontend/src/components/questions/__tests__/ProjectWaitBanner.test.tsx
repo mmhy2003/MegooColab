@@ -8,10 +8,12 @@ import type { ProjectWait } from "@/lib/questions";
 const ANS: ProjectWait = {
   question_id: "q3", ref: "ANS-Q3", project_key: "ANS", title: "Which header carries the signature?",
   status: "routed", can_answer: true, can_withdraw: true,
+  reason: null, waiting_for: null, can_retry: false, can_assign: false, resends_left: 3,
 };
 const PAY: ProjectWait = {
   question_id: "q7", ref: "PAY-Q7", project_key: "PAY", title: "What does the refund webhook send?",
   status: "needs_human", can_answer: false, can_withdraw: false,
+  reason: null, waiting_for: null, can_retry: false, can_assign: false, resends_left: 3,
 };
 
 function stubFetch() {
@@ -78,5 +80,41 @@ describe("ProjectWaitBanner", () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Withdraw" }));
     await waitFor(() => expect(calls).toContainEqual({ url: "/api/questions/q3/withdraw", method: "POST" }));
+  });
+
+  it("with a person: says why, and offers Try again and Ask a specific agent before Answer it yourself", () => {
+    stubFetch();
+    show(<ProjectWaitBanner taskKey="ASK-1" waits={[{ ...PAY, reason: "3 tries used", can_retry: true, can_assign: true, can_answer: true }]} canAct />);
+    expect(screen.getByText("waiting for a person at PAY: 3 tries used")).toBeInTheDocument();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    const pick = screen.getByRole("combobox", { name: "Ask a specific agent" });
+    const answer = screen.getByRole("link", { name: "Answer it yourself" });
+    expect(retry).toHaveClass("text-cyan-ink", "underline");
+    expect(retry.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pick.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("a question re-sent to one agent says it waits for that agent", () => {
+    stubFetch();
+    show(<ProjectWaitBanner taskKey="ASK-1" waits={[{ ...PAY, status: "queued", waiting_for: "slw-omp", can_assign: true }]} canAct />);
+    expect(screen.getByText("waiting for slw-omp")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Ask a specific agent" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("no re-send links without the right", () => {
+    stubFetch();
+    show(<ProjectWaitBanner taskKey="ASK-1" waits={[PAY]} canAct />);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Ask a specific agent" })).toBeNull();
+  });
+
+  it("Try again asks the server and tells the task", async () => {
+    const calls = stubFetch();
+    const onChanged = vi.fn();
+    show(<ProjectWaitBanner taskKey="ASK-1" waits={[{ ...PAY, can_retry: true }]} canAct onChanged={onChanged} />);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(calls).toContainEqual({ url: "/api/questions/q7/retry", method: "POST" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 });

@@ -93,6 +93,29 @@ class Draft(BaseModel):
     agent: Ref | None
 
 
+class HumanReasonOut(BaseModel):
+    """Why the question is with a person: `text` for the question page, `short` for the task's notice."""
+
+    code: str
+    text: str
+    short: str
+
+
+class QuestionAgent(BaseModel):
+    """One of the target project's agents in the re-send picker."""
+
+    id: uuid.UUID
+    name: str
+    program: AgentProgram
+    state: Literal["free", "busy", "offline"]
+    tried: str | None  # a try's outcome this round, "tried" for a try with no recorded outcome, None: untried
+    waiting_for: bool  # the agent the question waits for now
+
+
+class AssignIn(BaseModel):
+    agent_id: uuid.UUID | None  # None: any agent of the project (the preference is removed)
+
+
 class QuestionOut(BaseModel):
     id: uuid.UUID
     ref: str
@@ -121,6 +144,11 @@ class QuestionOut(BaseModel):
     can_answer: bool
     can_approve: bool
     can_withdraw: bool
+    human_reason: HumanReasonOut | None
+    can_retry: bool  # with a person, and the viewer may re-send (not the limit)
+    can_assign: bool  # with a person or queued, and the viewer may re-send (not the limit)
+    resends_left: int
+    resent_by: Ref | None
 
 
 class AskQuestionOut(BaseModel):

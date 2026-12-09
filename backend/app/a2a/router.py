@@ -11,6 +11,8 @@ from app.a2a.schemas import (
     ApproveIn,
     AskIn,
     AskQuestionOut,
+    AssignIn,
+    QuestionAgent,
     QuestionOut,
     RejectIn,
     SuggestIn,
@@ -19,7 +21,6 @@ from app.a2a.schemas import (
     TargetAgent,
 )
 from app.a2a import routing
-from app.runner.registry import WORKFLOW_CAPABILITY, registry
 from app.auth.deps import AuthedUser
 from app.core.db import DbSession
 from app.notifications.service import read_by_acting
@@ -47,13 +48,8 @@ async def targets(_user: AuthedUser, db: DbSession) -> list[Target]:
 async def target_agents(key: str, _user: AuthedUser, db: DbSession) -> list[TargetAgent]:
     """The agents that can answer the project's questions, for the asker to choose from: free, busy or offline."""
     project = await service.project_by_key(db, key)
-    out = []
-    for a in await service.project_agents(db, project.id):
-        online = registry.is_available(a.id) and registry.agent_supports(a.id, WORKFLOW_CAPABILITY)
-        busy = online and await routing.active_runs(db, a.id) >= a.max_concurrent_runs
-        out.append(TargetAgent(id=a.id, name=a.name, program=a.program,
-                               state="offline" if not online else "busy" if busy else "free"))
-    return out
+    return [TargetAgent(id=a.id, name=a.name, program=a.program, state=await routing.agent_state(db, a))
+            for a in await service.project_agents(db, project.id)]
 
 
 @router.post("/api/questions/suggest")
@@ -132,6 +128,30 @@ async def reject(question_id: uuid.UUID, body: RejectIn, user: AuthedUser, db: D
     await _acted(db, user.id, question_id)
     await engine.dispatch_queued(db)  # the question may have been routed to another agent
     return out
+
+
+@router.post("/api/questions/{question_id}/retry")
+async def retry(question_id: uuid.UUID, user: AuthedUser, db: DbSession) -> QuestionOut:
+    q = await service.get_question_for(db, user, question_id)
+    out = await service.question_out(db, user, await service.retry(db, user, q))
+    await _acted(db, user.id, question_id)
+    await engine.dispatch_queued(db)  # the question may have been routed to an agent
+    return out
+
+
+@router.post("/api/questions/{question_id}/assign")
+async def assign(question_id: uuid.UUID, body: AssignIn, user: AuthedUser, db: DbSession) -> QuestionOut:
+    q = await service.get_question_for(db, user, question_id)
+    out = await service.question_out(db, user, await service.assign(db, user, q, body.agent_id))
+    await _acted(db, user.id, question_id)
+    await engine.dispatch_queued(db)  # the question may have been routed to the agent
+    return out
+
+
+@router.get("/api/questions/{question_id}/agents")
+async def question_agents(question_id: uuid.UUID, user: AuthedUser, db: DbSession) -> list[QuestionAgent]:
+    """The target project's agents for the re-send picker: their state, whether each tried, which one it waits for."""
+    return await service.question_agents(db, await service.get_question_for(db, user, question_id))
 
 
 @router.post("/api/questions/{question_id}/answer")

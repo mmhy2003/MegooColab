@@ -13,6 +13,7 @@ export type QuestionSuggestion = S["Suggestion"];
 export type QuestionTarget = S["Target"];
 export type AskQuestionOut = S["AskQuestionOut"];
 export type TargetAgent = S["TargetAgent"];
+export type QuestionAgent = S["QuestionAgent"];
 export type QuestionStatus = "queued" | "routed" | "draft" | "needs_human" | "answered" | "withdrawn";
 export type QuestionBox = "mine" | "incoming";
 
@@ -25,11 +26,25 @@ export const QUESTION_STATUSES: { value: QuestionStatus; label: string }[] = [
   { value: "withdrawn", label: "Withdrawn" },
 ];
 
+/** How many times a person may send a question back to the agents (mirrors backend routing.RESEND_LIMIT). */
+export const RESEND_LIMIT = 3;
+
+/** How an agent's try at a question ended, after its name: "slw-claude gave no answer". */
+export const TRY_OUTCOME_TEXT: Record<string, string> = {
+  failed: "failed",
+  no_answer: "gave no answer",
+  stopped: "was stopped by its owner",
+  rejected: "had its draft rejected",
+  violation: "changed files in a read-only session",
+  tried: "tried",
+};
+
 /** Every questions query starts with "questions", so one invalidation (question.* events) refreshes them all. */
 export const questionKeys = {
   all: ["questions"] as const,
   list: (box: QuestionBox, project: string, status: string) => ["questions", "list", box, project, status] as const,
   one: (id: string) => ["questions", "one", id] as const,
+  agents: (id: string) => ["questions", "one", id, "agents"] as const,
   task: (key: string) => ["questions", "task", key] as const,
   targets: () => ["questions", "targets"] as const,
   targetAgents: (key: string) => ["questions", "targets", key, "agents"] as const,
@@ -47,6 +62,15 @@ export function useQuestions(box: QuestionBox, project = "", status = "") {
 
 export function useQuestion(id: string) {
   return useQuery({ queryKey: questionKeys.one(id), queryFn: () => api<Question>(`/api/questions/${id}`) });
+}
+
+/** The asked project's agents for a question, with their state and how their try ended (only while enabled). */
+export function useQuestionAgents(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: questionKeys.agents(id),
+    queryFn: () => api<QuestionAgent[]>(`/api/questions/${id}/agents`),
+    enabled,
+  });
 }
 
 export function useTaskQuestions(taskKey: string) {
@@ -84,11 +108,19 @@ function whoName(who: Question["answered_by"] | null | undefined): string {
   return who.agent?.name ?? who.user?.name ?? "someone";
 }
 
+/** The agent a queued question waits for (a preference that waits for one agent), else null. */
+export function waitingAgent(q: Question): string | null {
+  const p = q.preference;
+  return p?.agent && p.if_busy === "wait" ? p.agent.name : null;
+}
+
 /** One line on where the question stands. */
 export function statusLine(q: Question): string {
   switch (q.status as QuestionStatus) {
-    case "queued":
-      return `Waiting for a runner of ${q.target.key}`;
+    case "queued": {
+      const agent = waitingAgent(q);
+      return agent ? `Waiting for ${agent}` : `Waiting for a runner of ${q.target.key}`;
+    }
     case "routed":
       return `Being answered by ${q.answering?.agent?.name ?? "an agent"}`;
     case "draft":
@@ -136,11 +168,11 @@ export function waitingFor(refs: string[], withRef = true): string {
   return `answers from ${joinKeys([...new Set(refs.map(refProject))])} (${refs.length})`;
 }
 
-/** Where a question the task waits for stands, in the asker's words. */
-export function waitStatusLine(status: string, key: string): string {
+/** Where a question the task waits for stands, in the asker's words; `waitingFor` is the one agent it waits for. */
+export function waitStatusLine(status: string, key: string, waitingFor?: string | null): string {
   switch (status) {
     case "queued":
-      return `waiting for an agent of ${key}`;
+      return waitingFor ? `waiting for ${waitingFor}` : `waiting for an agent of ${key}`;
     case "routed":
       return `an agent of ${key} is answering`;
     case "draft":

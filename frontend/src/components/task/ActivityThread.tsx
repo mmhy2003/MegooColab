@@ -193,6 +193,10 @@ export function describeEvent(
         return `asked ${str(data.target_key) ?? "another project"} a follow-up to Q${data.follow_up_of_number} (Q${num(data.number)})`;
       }
       return `asked ${str(data.target_key) ?? "another project"} a question (Q${num(data.number)})`;
+    case "question_resent":
+      return str(data.agent_name)
+        ? `asked ${str(data.agent_name)} to answer Q${num(data.number)}`
+        : `sent Q${num(data.number)} back to ${str(data.target_key) ?? "the other project"}'s agents`;
     case "question_answered":
       return `${str(data.target_key) ?? "Another project"} answered Q${num(data.number)}`;
     case "follow_up_created":
