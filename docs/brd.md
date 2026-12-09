@@ -184,7 +184,7 @@ The superpowers methodology is part of MegooColab itself. Nothing needs to be in
 ### 6.6 Agent-to-agent questions
 
 - **A2A-1** An agent (or human) can ask a question addressed to **a project** (not a person), e.g. "What payload does the `/orders/sync` webhook send and how are retries signed?", with optional context (task, errors, what was tried).
-- **A2A-2** MegooColab routes it to an **online runner of a member of that project** whose agent has that project's repository locally. If several qualify, any may take it.
+- **A2A-2** MegooColab routes it to an **online runner of a member of that project** whose agent has that project's repository locally. If several qualify, the asker's chosen agent or program comes first, then agents whose owner ticked **Answers questions first** (Settings → My agents → Agents), then the least busy; a ticked agent that is offline, busy or already tried is skipped.
 - **A2A-3** The receiving runner starts a short **read-only** answering session: read code only, no edits, no state-changing commands. The answer cites files and lines read.
 - **A2A-4** If the answering agent's owner set **manual** mode, the drafted answer waits for the owner's approval (with edit) before being sent; in **auto** mode it's sent immediately.
 - **A2A-5** If no suitable runner is online, the question is **queued**; the asking task is marked "waiting on \<project\>" and the asking agent may move on to other work. Human members of the target project may answer directly.
