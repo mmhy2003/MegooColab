@@ -79,6 +79,8 @@ async def update_agent(agent_id: uuid.UUID, body: AgentPatch, user: AuthedUser, 
         agent.answer_mode = body.answer_mode
     if body.max_concurrent_runs is not None:
         agent.max_concurrent_runs = body.max_concurrent_runs
+    if body.answers_first is not None:
+        agent.answers_first = body.answers_first
     model = body.model if "model" in body.model_fields_set else agent.model
     effort = body.effort if "effort" in body.model_fields_set else agent.effort
     if (model, effort) != (agent.model, agent.effort):
