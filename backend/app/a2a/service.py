@@ -361,6 +361,50 @@ async def withdraw(db: AsyncSession, user: User, q: Question) -> Question:
     return q
 
 
+def _new_round(q: Question, user: User) -> None:
+    q.attempts, q.system_retries, q.human_reason = 0, 0, None
+    q.resends += 1
+    q.resent_by_user_id = user.id
+    q.status = QuestionStatus.queued
+
+
+async def _record_resend(db: AsyncSession, user: User, q: Question, action: str, agent: Agent | None) -> None:
+    """Audit (`a2a.question.retried` / `a2a.question.assigned`) and the asking task's `question_resent` event."""
+    project = await db.get(Project, q.target_project_id)
+    data = {"resend": q.resends}
+    if action == "a2a.question.assigned":
+        data["agent_id"] = str(agent.id) if agent else None
+    await audit.record(db, action, actor_id=user.id, target_type="question", target_id=q.id, data=data)
+    if q.from_task_id is not None:
+        from app.tasks.service import record_event  # local: tasks import nothing from a2a
+
+        task = await db.get(Task, q.from_task_id)
+        await record_event(db, task, user.id, "question_resent",
+                           {"question_id": str(q.id), "target_key": project.key, "number": q.number,
+                            "agent_name": agent.name if agent else None})
+
+
+async def retry(db: AsyncSession, user: User, q: Question) -> Question:
+    """"Try again": a question with a person goes back to its project's agents, with a fresh round of tries.
+    The preference is kept. Dispatched by the caller after it commits (engine.dispatch_queued)."""
+    from app.a2a import routing  # local: routing imports this module
+
+    q = await lock_question(db, q.id)
+    if not await may_resend(db, user, q):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    if q.status != QuestionStatus.needs_human:
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_needs_human")
+    if q.resends >= routing.RESEND_LIMIT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "retry_limit")
+    q.tried_agent_ids, q.tries = [], []
+    _new_round(q, user)
+    await _record_resend(db, user, q, "a2a.question.retried", None)
+    await db.flush()
+    await notify(db, q)
+    await routing.route_question(db, q.id)
+    return q
+
+
 async def get_question_for(db: AsyncSession, user: User, question_id: uuid.UUID) -> Question:
     q = await db.get(Question, question_id)
     if q is None or not await can_read_question(db, user, q):

@@ -134,6 +134,15 @@ async def reject(question_id: uuid.UUID, body: RejectIn, user: AuthedUser, db: D
     return out
 
 
+@router.post("/api/questions/{question_id}/retry")
+async def retry(question_id: uuid.UUID, user: AuthedUser, db: DbSession) -> QuestionOut:
+    q = await service.get_question_for(db, user, question_id)
+    out = await service.question_out(db, user, await service.retry(db, user, q))
+    await _acted(db, user.id, question_id)
+    await engine.dispatch_queued(db)  # the question may have been routed to an agent
+    return out
+
+
 @router.post("/api/questions/{question_id}/answer")
 async def answer(question_id: uuid.UUID, body: AnswerIn, user: AuthedUser, db: DbSession) -> QuestionOut:
     q = await service.get_question_for(db, user, question_id)
