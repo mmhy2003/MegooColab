@@ -30,6 +30,10 @@ log = logging.getLogger(__name__)
 
 ROUTE_LIMIT = 50
 MAX_ATTEMPTS = 3
+RESEND_LIMIT = 3  # re-sends per question, "Try again" and "Ask a specific agent" together
+SYSTEM_RETRY_CAP = 5  # system retries in a round before the question goes to a person
+# a failed run's reasons that are the runner's or the connection's, not the agent's
+SYSTEM_FAILURES = frozenset({"runner_disconnected", "busy", "shutting_down"})
 ROUTE_SECONDS = 60
 # an answering run still queued this long on an agent that is not available is given up (another agent tries)
 STALE_QUEUED_SECONDS = 300
@@ -37,6 +41,27 @@ STALE_QUEUED_SECONDS = 300
 
 class NotSupported(Exception):
     """The run cannot be started (its question or binding is gone)."""
+
+
+def run_ending(run: AgentRun) -> str:
+    """How an answering run that left its question unanswered ended: "system" (not a try), or a try's outcome
+    ("violation", "failed", "stopped", "no_answer"). A read-only violation is always a try."""
+    from app.workflow.engine import _git_changed  # local: the engine imports the run service
+
+    if _git_changed(run):
+        return "violation"
+    if run.status == RunStatus.failed:
+        return "system" if run.reason in SYSTEM_FAILURES else "failed"
+    if run.status == RunStatus.cancelled:
+        return "stopped" if run.cancelled_by is not None else "system"  # stale release, revoked runner, deactivated owner
+    return "no_answer"
+
+
+def record_try(q: Question, agent_id: uuid.UUID, outcome: str) -> None:
+    aid = str(agent_id)
+    if aid not in (q.tried_agent_ids or []):
+        q.tried_agent_ids = [*(q.tried_agent_ids or []), aid]
+    q.tries = [*(q.tries or []), {"agent_id": aid, "outcome": outcome}]
 
 
 def preferred(q: Question, agent: Agent) -> bool:

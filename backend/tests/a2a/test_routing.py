@@ -2,11 +2,12 @@ import asyncio
 import json
 import uuid
 
+import pytest
 from sqlalchemy import select
 
 from app.a2a import prompts, routing, service
 from app.a2a.models import Question, QuestionStatus
-from app.agent_runs.models import AgentRun
+from app.agent_runs.models import AgentRun, RunStatus
 from app.agent_runs.service import finish_run
 from app.agents.models import Agent, AgentBinding
 from app.core.db import SessionLocal
@@ -293,3 +294,41 @@ async def test_follow_up_answer_prompt_carries_earlier_thread(client, db):
 def test_answer_prompt_without_earlier_has_no_thread_section():
     q = Question(number=1, title="t", body="b", context="")
     assert "## Earlier questions in this thread" not in prompts.answer_prompt(q, "QBB")
+
+
+@pytest.mark.parametrize(("status", "reason", "cancelled_by", "git", "ending"), [
+    ("failed", "runner_disconnected", None, None, "system"),
+    ("failed", "busy", None, None, "system"),
+    ("failed", "shutting_down", None, None, "system"),
+    ("cancelled", "agent_unavailable", None, None, "system"),
+    ("cancelled", "runner_unauthorized", None, None, "system"),
+    ("cancelled", None, uuid.uuid4(), None, "stopped"),
+    ("failed", "agent_error", None, None, "failed"),
+    ("failed", "worktree_failed", None, None, "failed"),
+    ("completed", None, None, None, "no_answer"),
+    ("failed", "runner_disconnected", None, ({"head": "a", "dirty": False}, {"head": "b", "dirty": False}),
+     "violation"),
+])
+def test_run_ending_classifies_how_an_answering_run_ended(status, reason, cancelled_by, git, ending):
+    before, after = git or (None, None)
+    run = AgentRun(status=RunStatus(status), reason=reason, cancelled_by=cancelled_by,
+                   git_before=before, git_after=after)
+    assert routing.run_ending(run) == ending
+
+
+async def test_shutting_down_is_kept_as_the_runs_reason(client, db):
+    from tests.a2a.test_review_fixes import _conn, _set_running  # that module imports this one
+
+    m1, _m2, asker = await _world(client, db)
+    a1 = await _agent(client, m1)
+    await _conn(m1, a1)
+    try:
+        qid = await _question(db, asker)
+        [run] = await _runs(db, qid)
+        await _set_running(run.id)
+        async with SessionLocal() as s:
+            await finish_run(s, m1.id, run.id, "failed", "", "shutting_down")
+        [run] = await _runs(db, qid)
+        assert run.reason == "shutting_down"
+    finally:
+        _cleanup(m1)
