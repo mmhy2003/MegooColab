@@ -405,11 +405,30 @@ async def test_workflow_out_lists_project_waits_with_viewer_rights(db, tc_factor
     q = await _q(qid)
     project = await db.get(Project, q.target_project_id)
     assert w == {"question_id": str(qid), "ref": service.ref_of(project, q), "project_key": project.key,
-                 "title": q.title, "status": "queued", "can_answer": True, "can_withdraw": True}
+                 "title": q.title, "status": "queued", "can_answer": True, "can_withdraw": True,
+                 "reason": None, "waiting_for": None, "can_retry": False, "can_assign": True, "resends_left": 3}
     member = await _member(db, tc)
     _login(tc, member)
     [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
     assert w["can_withdraw"] is False
+
+
+async def test_project_waits_say_why_and_who_it_waits_for(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    b, [qid] = await _waiting_on(db, tc)
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        q.status, q.human_reason, q.attempts = "needs_human", "tries_used", 3
+        await s.commit()
+    [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
+    assert (w["reason"], w["waiting_for"], w["can_retry"], w["can_assign"]) == ("3 tries used", None, True, True)
+    async with SessionLocal() as s:
+        q = await s.get(Question, qid)
+        q.status, q.human_reason = "queued", None
+        q.prefer_agent_id, q.prefer_only = uuid.UUID(b.agent["id"]), True
+        await s.commit()
+    [w] = tc.get(f"/api/tasks/{b.key}/workflow").json()["project_waits"]
+    assert (w["reason"], w["waiting_for"], w["can_retry"], w["can_assign"]) == (None, b.agent["name"], False, True)
 
 
 async def test_chat_out_state_waiting_answer_and_refs(client, db):
