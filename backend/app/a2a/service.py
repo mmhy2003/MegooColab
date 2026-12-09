@@ -25,6 +25,7 @@ from app.a2a.schemas import (
     FollowUpRef,
     HumanReasonOut,
     Preference,
+    QuestionAgent,
     QuestionOut,
     Ref,
     Suggestion,
@@ -405,6 +406,39 @@ async def retry(db: AsyncSession, user: User, q: Question) -> Question:
     return q
 
 
+async def assign(db: AsyncSession, user: User, q: Question, agent_id: uuid.UUID | None) -> Question:
+    """"Ask a specific agent": the question goes to that agent only, and waits for it while it is offline or busy.
+    With no agent, the preference is removed and any agent of the project may answer, with a fresh round of tries.
+    Dispatched by the caller after it commits (engine.dispatch_queued)."""
+    from app.a2a import routing  # local: routing imports this module
+
+    q = await lock_question(db, q.id)
+    if not await may_resend(db, user, q):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    if q.status not in (QuestionStatus.needs_human, QuestionStatus.queued):
+        raise HTTPException(status.HTTP_409_CONFLICT, "not_assignable")
+    if q.resends >= routing.RESEND_LIMIT:
+        raise HTTPException(status.HTTP_409_CONFLICT, "retry_limit")
+    agent = None
+    if agent_id is not None:
+        agent = next((a for a in await project_agents(db, q.target_project_id) if a.id == agent_id), None)
+        if agent is None:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "agent_not_available")
+        q.prefer_agent_id, q.prefer_program, q.prefer_only = agent.id, None, True
+        aid = str(agent.id)
+        q.tried_agent_ids = [t for t in q.tried_agent_ids or [] if t != aid]
+        q.tries = [t for t in q.tries or [] if t["agent_id"] != aid]
+    else:
+        q.prefer_agent_id, q.prefer_program, q.prefer_only = None, None, False
+        q.tried_agent_ids, q.tries = [], []
+    _new_round(q, user)
+    await _record_resend(db, user, q, "a2a.question.assigned", agent)
+    await db.flush()
+    await notify(db, q)
+    await routing.route_question(db, q.id)
+    return q
+
+
 async def get_question_for(db: AsyncSession, user: User, question_id: uuid.UUID) -> Question:
     q = await db.get(Question, question_id)
     if q is None or not await can_read_question(db, user, q):
@@ -458,6 +492,21 @@ async def project_agents(db: AsyncSession, project_id: uuid.UUID) -> list[Agent]
         .where(AgentBinding.project_id == project_id, owner_can_access(project_id)).order_by(Agent.name)
     )
     return list(rows.scalars())
+
+
+async def question_agents(db: AsyncSession, q: Question) -> list[QuestionAgent]:
+    """The target project's agents for the re-send picker, by name."""
+    from app.a2a import routing  # local: routing imports this module
+
+    out = []
+    for a in await project_agents(db, q.target_project_id):
+        aid = str(a.id)
+        outcomes = [t["outcome"] for t in q.tries or [] if t["agent_id"] == aid]
+        tried = outcomes[-1] if outcomes else "tried" if aid in (q.tried_agent_ids or []) else None
+        waiting_for = q.status == QuestionStatus.queued and q.prefer_only and q.prefer_agent_id == a.id
+        out.append(QuestionAgent(id=a.id, name=a.name, program=a.program, state=await routing.agent_state(db, a),
+                                 tried=tried, waiting_for=waiting_for))
+    return out
 
 
 async def _preference(db: AsyncSession, q: Question) -> Preference | None:

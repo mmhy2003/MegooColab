@@ -259,3 +259,163 @@ async def test_try_again_with_the_agent_gone_goes_back_to_a_person(client, db):
         assert (q.status, q.human_reason, q.resends) == (QuestionStatus.needs_human, "no_agent", 1)
     finally:
         _cleanup(m1)
+
+
+# -- "Ask a specific agent" ----------------------------------------------------------------------------------
+
+
+async def _assign(client, user, qid, agent_id):
+    await login(client, user)
+    return await client.post(f"/api/questions/{qid}/assign", json={"agent_id": agent_id})
+
+
+async def test_assign_routes_only_to_that_agent(client, db):
+    from tests.a2a.test_review_fixes import _conn
+    from tests.a2a.test_routing import _agent, _cleanup, _runs
+
+    m1, m2, asker = await _world(client, db)
+    a, b = await _agent(client, m1), await _agent(client, m2)
+    qid = await _question(db, asker)
+    await _set(qid, status="needs_human", human_reason="all_tried", tried_agent_ids=[a["id"], b["id"]],
+               tries=[{"agent_id": a["id"], "outcome": "failed"}, {"agent_id": b["id"], "outcome": "no_answer"}])
+    await _conn(m1, a)
+    await _conn(m2, b)
+    try:
+        r = await _assign(client, asker, qid, b["id"])
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "routed"
+        assert [str(x.agent_id) for x in await _runs(db, qid)] == [b["id"]]
+        q = await _q(qid)
+        assert (str(q.prefer_agent_id), q.prefer_only, q.prefer_program) == (b["id"], True, None)
+        assert (q.tried_agent_ids, q.tries) == ([a["id"]], [{"agent_id": a["id"], "outcome": "failed"}])
+        assert (q.resends, q.human_reason) == (1, None)
+        log = (await db.execute(select(AuditLog).where(AuditLog.action == "a2a.question.assigned",
+                                                       AuditLog.target_id == qid))).scalar_one()
+        assert (log.actor_user_id, log.data) == (asker.id, {"resend": 1, "agent_id": b["id"]})
+    finally:
+        _cleanup(m1, m2)
+
+
+async def test_assign_waits_for_an_offline_agent_then_routes_on_hello(client, db):
+    from tests.a2a.test_review_fixes import _conn
+    from tests.a2a.test_routing import _agent, _cleanup, _runs
+
+    m1, m2, asker = await _world(client, db)
+    a, b = await _agent(client, m1), await _agent(client, m2)
+    qid = await _question(db, asker)
+    await _set(qid, status="needs_human", human_reason="all_tried", tried_agent_ids=[a["id"]])
+    await _conn(m1, a)
+    try:
+        r = await _assign(client, asker, qid, b["id"])
+        assert r.status_code == 200, r.text
+        out = await _get(client, asker, qid)
+        assert (out["status"], out["preference"]["agent"]["id"]) == ("queued", b["id"])
+        assert await _runs(db, qid) == []
+
+        await _conn(m2, b)
+        from app.runner.router import _dispatch
+
+        await _dispatch(m2.id)
+        assert (await _q(qid)).status == QuestionStatus.routed
+        [run] = await _runs(db, qid)
+        assert (str(run.agent_id), run.status) == (b["id"], "running")
+    finally:
+        _cleanup(m1, m2)
+
+
+async def test_assign_refused(client, db):
+    from tests.a2a.test_routing import _agent
+
+    m1, _m2, asker = await _world(client, db)
+    bound = await _agent(client, m1)
+    unbound = await _agent(client, m1, bind=False)
+    qid = await _question(db, asker)
+
+    await _set(qid, status="needs_human", human_reason="no_agent")
+    r = await _assign(client, asker, qid, unbound["id"])
+    assert (r.status_code, r.json()["detail"]) == (422, "agent_not_available")
+    r = await _assign(client, asker, qid, str(uuid.uuid4()))
+    assert (r.status_code, r.json()["detail"]) == (422, "agent_not_available")
+
+    for state in ("routed", "draft", "answered", "withdrawn"):
+        await _set(qid, status=state)
+        r = await _assign(client, asker, qid, bound["id"])
+        assert (r.status_code, r.json()["detail"]) == (409, "not_assignable"), state
+
+    await _set(qid, status="queued", human_reason=None)
+    r = await _assign(client, asker, qid, bound["id"])
+    assert r.status_code == 200, r.text
+    q = await _q(qid)
+    assert (str(q.prefer_agent_id), q.prefer_only, q.status) == (bound["id"], True, QuestionStatus.queued)
+
+
+async def test_any_agent_removes_the_preference(client, db):
+    from tests.a2a.test_routing import _agent
+
+    m1, _m2, asker = await _world(client, db)
+    agent = await _agent(client, m1)
+    qid = await _question(db, asker)
+    await _set(qid, status="needs_human", human_reason="all_tried", prefer_agent_id=uuid.UUID(agent["id"]),
+               prefer_only=True, tried_agent_ids=[agent["id"]], tries=[{"agent_id": agent["id"], "outcome": "failed"}])
+    r = await _assign(client, asker, qid, None)
+    assert r.status_code == 200, r.text
+    assert r.json()["preference"] is None
+    q = await _q(qid)
+    assert (q.prefer_agent_id, q.prefer_program, q.prefer_only) == (None, None, False)
+    assert (q.tried_agent_ids, q.tries, q.status) == ([], [], QuestionStatus.queued)
+    log = (await db.execute(select(AuditLog).where(AuditLog.action == "a2a.question.assigned",
+                                                   AuditLog.target_id == qid))).scalar_one()
+    assert log.data == {"resend": 1, "agent_id": None}
+
+
+async def test_retry_and_assign_share_the_limit(client, db):
+    from tests.a2a.test_routing import _agent
+
+    m1, _m2, asker = await _world(client, db)
+    agent = await _agent(client, m1)
+    qid = await _question(db, asker)
+    for send in (lambda: _retry(client, asker, qid), lambda: _assign(client, asker, qid, agent["id"]),
+                 lambda: _assign(client, asker, qid, None)):
+        await _set(qid, status="needs_human", human_reason="no_agent")
+        r = await send()
+        assert r.status_code == 200, r.text
+    await _set(qid, status="needs_human", human_reason="no_agent")
+    for r in (await _retry(client, asker, qid), await _assign(client, asker, qid, agent["id"])):
+        assert (r.status_code, r.json()["detail"]) == (409, "retry_limit")
+    assert (await _q(qid)).resends == 3
+
+
+async def test_question_agents_list_state_tries_and_waiting_for(client, db):
+    from tests.a2a.test_review_fixes import _conn
+    from tests.a2a.test_routing import _agent, _cleanup
+
+    m1, m2, asker = await _world(client, db)
+    outsider = await make_user(db)
+    a, b, c = await _agent(client, m1), await _agent(client, m2), await _agent(client, m2)
+    qid = await _question(db, asker)
+    await _set(qid, status="queued", prefer_agent_id=uuid.UUID(b["id"]), prefer_only=True,
+               tried_agent_ids=[a["id"], c["id"]], tries=[{"agent_id": a["id"], "outcome": "failed"}])
+    await _conn(m1, a)
+    try:
+        await login(client, asker)
+        r = await client.get(f"/api/questions/{qid}/agents")
+        assert r.status_code == 200, r.text
+        expected = sorted([
+            {"id": a["id"], "name": a["name"], "program": "claude_code", "state": "free", "tried": "failed",
+             "waiting_for": False},
+            {"id": b["id"], "name": b["name"], "program": "claude_code", "state": "offline", "tried": None,
+             "waiting_for": True},
+            {"id": c["id"], "name": c["name"], "program": "claude_code", "state": "offline", "tried": "tried",
+             "waiting_for": False},
+        ], key=lambda x: x["name"])
+        assert r.json() == expected
+
+        await _set(qid, status="needs_human", human_reason="all_tried")
+        await login(client, asker)
+        assert not any(x["waiting_for"] for x in (await client.get(f"/api/questions/{qid}/agents")).json())
+
+        await login(client, outsider)
+        r = await client.get(f"/api/questions/{qid}/agents")
+        assert (r.status_code, r.json()["detail"]) == (404, "question_not_found")
+    finally:
+        _cleanup(m1)

@@ -109,6 +109,14 @@ async def active_runs(db: AsyncSession, agent_id: uuid.UUID) -> int:
     )
 
 
+async def agent_state(db: AsyncSession, a: Agent) -> str:
+    """"free", "busy" or "offline", as askers and the picker see an agent."""
+    online = registry.is_available(a.id) and registry.agent_supports(a.id, WORKFLOW_CAPABILITY)
+    if not online:
+        return "offline"
+    return "busy" if await active_runs(db, a.id) >= a.max_concurrent_runs else "free"
+
+
 async def _claim_slot(db: AsyncSession, found: list[Agent]) -> Agent | None:
     """The first candidate that still has a free slot once its row is locked: a concurrent pass for another
     question waits here until this one commits, then counts the run this one queued."""
