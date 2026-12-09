@@ -586,10 +586,10 @@ async def reject(db: AsyncSession, user: User, q: Question, *, reason: str) -> Q
     reason = strip_nul(reason).strip()[:500]
     if not reason:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_reason")
-    tried = list(q.tried_agent_ids or [])
-    if q.draft_agent_id and str(q.draft_agent_id) not in tried:
-        tried.append(str(q.draft_agent_id))
-    q.tried_agent_ids = tried
+    from app.a2a import routing  # local: routing imports this module
+
+    if q.draft_agent_id:
+        routing.record_try(q, q.draft_agent_id, "rejected")
     q.draft_md, q.draft_citations, q.draft_agent_id = None, [], None
     q.redacted = False  # the next answer is judged on its own
     q.reject_reason = reason
@@ -598,9 +598,7 @@ async def reject(db: AsyncSession, user: User, q: Question, *, reason: str) -> Q
     await audit.record(db, "a2a.answer.rejected", actor_id=user.id, target_type="question", target_id=q.id,
                        data={"reason": reason})
     await notify(db, q)
-    from app.a2a.routing import route_question  # local: routing imports this module
-
-    await route_question(db, q.id)  # dispatched by the caller after it commits (engine.dispatch_queued)
+    await routing.route_question(db, q.id)  # dispatched by the caller after it commits (engine.dispatch_queued)
     return q
 
 

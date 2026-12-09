@@ -100,7 +100,8 @@ async def test_answer_run_queued_on_an_agent_gone_offline_is_released(client, db
         await routing.route_and_dispatch()
         runs = {str(r.agent_id): r.status for r in await _runs(db, qid)}
         assert runs == {a1["id"]: "cancelled", a2["id"]: "running"} and len(_starts(sock2)) == 1
-        assert a1["id"] in (await _q(qid)).tried_agent_ids
+        q = await _q(qid)
+        assert a1["id"] not in q.tried_agent_ids and q.system_retries == 1  # infrastructure, not a try
     finally:
         _cleanup(m1, m2)
 
@@ -150,6 +151,7 @@ async def test_rejecting_the_only_agents_draft_asks_a_human(client, db):
             await s.commit()
         q = await _q(qid)
         assert q.status == QuestionStatus.needs_human and q.redacted is False
+        assert q.tries == [{"agent_id": a1["id"], "outcome": "rejected"}] and q.human_reason == "all_tried"
     finally:
         _cleanup(m1)
 

@@ -324,7 +324,8 @@ async def start_fields(db: AsyncSession, run: AgentRun) -> tuple[RunTask, str, d
 
 async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
     """An answering run ended. If it left its question still routed (no answer: failed, cancelled, or done
-    without submit_answer), the agent is excluded and the question tries again, at most MAX_ATTEMPTS times."""
+    without submit_answer), the question goes back to the queue: after an infrastructure failure as a system retry
+    (at most SYSTEM_RETRY_CAP), otherwise as a try that excludes the agent (at most MAX_ATTEMPTS)."""
     q = (
         await db.execute(
             select(Question).where(Question.id == run.question_id).with_for_update()
@@ -333,11 +334,8 @@ async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
     ).scalar_one_or_none()
     if q is None:
         return
-    from app.workflow.engine import (
-        _git_changed,  # local: the engine imports the run service
-    )
-
-    if _git_changed(run):
+    ending = run_ending(run)
+    if ending == "violation":
         # R1: a read-only answering session changed the repository; its draft is not to be trusted
         await audit.record(db, "a2a.answer.enforcement_violation", actor_id=None, target_type="question",
                            target_id=q.id, data={"run_id": str(run.id), "agent_id": str(run.agent_id)})
@@ -353,18 +351,24 @@ async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
     )
     if still is not None:
         return
-    tried = list(q.tried_agent_ids or [])
-    if str(run.agent_id) not in tried:
-        tried.append(str(run.agent_id))
-    q.tried_agent_ids = tried
+    from app.a2a.service import notify  # local: the service imports this module
+
+    if ending == "system":
+        q.system_retries += 1
+        if q.system_retries >= SYSTEM_RETRY_CAP:
+            await _to_human(db, q, HumanReason.system_retries_used)
+            return
+        q.status = QuestionStatus.queued
+        await db.flush()
+        await notify(db, q)
+        await route_question(db, q.id, skip_agent_id=run.agent_id)  # the same agent again on the loop's next pass
+        return
+    record_try(q, run.agent_id, ending)
     q.attempts += 1
     if q.attempts >= MAX_ATTEMPTS:
         await _to_human(db, q, HumanReason.tries_used)
         return
     q.status = QuestionStatus.queued
     await db.flush()
-    from app.a2a.service import notify
-
     await notify(db, q)
     await route_question(db, q.id)
-
