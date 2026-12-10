@@ -152,6 +152,10 @@ async def update_project(ref: str, body: ProjectPatch, user: AuthedUser, db: DbS
         added = new_ids - await service.project_team_ids(db, project.id)
         await service.check_team_ids(db, user, added)
         await service.set_project_teams(db, project, new_ids)
+    if body.depends_on_ids is not None:
+        deps = await service.set_dependencies(db, project, body.depends_on_ids)
+        await audit.record(db, "project.depends_on_changed", actor_id=user.id, target_type="project",
+                           target_id=project.id, data={"depends_on": [p.key for p in deps]})
     await db.flush()
     await _project_changed(db, project)
     return await service.project_out(db, project)
