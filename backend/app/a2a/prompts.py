@@ -4,7 +4,7 @@ are untrusted, so the rules are not editable per installation."""
 from collections.abc import Sequence
 
 from app.a2a.models import Question
-from app.workflow.context import DOCS_NOTE, READ_ONLY_NOTE, wrap_untrusted
+from app.workflow.context import DOCS_NOTE, READ_ONLY_NOTE, _escape, wrap_untrusted
 
 ANSWER_PROMPT = """# Answer a question from another project
 
@@ -50,10 +50,13 @@ def _earlier_section(earlier: Sequence[Question], target_key: str) -> str:
     return "## Earlier questions in this thread\n" + "\n\n".join(blocks)
 
 
-def answer_prompt(q: Question, target_key: str, earlier: Sequence[Question] = ()) -> str:
+def answer_prompt(q: Question, target_key: str, earlier: Sequence[Question] = (),
+                  asker_name: str | None = None) -> str:
     text = f"{q.title}\n\n{q.body}"
     if q.context:
         text += f"\n\nContext from the asker:\n{q.context}"
     thread = f"{_earlier_section(earlier, target_key)}\n\n" if earlier else ""
+    if q.source == "ide" and asker_name:  # a person's own agent, with no task behind it (MC-344)
+        thread += f"Asked from {_escape(' '.join(asker_name.split()))}'s IDE, outside a MegooColab run.\n\n"
     return (f"{ANSWER_PROMPT}\n\n{READ_ONLY_NOTE}\n\n{DOCS_NOTE}\n\n{thread}## Question {target_key}-Q{q.number}\n"
             f"{wrap_untrusted('question', text)}")

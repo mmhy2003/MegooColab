@@ -20,6 +20,7 @@ from app.agent_runs.tokens import issue_run_token
 from app.agents.models import Agent, AgentBinding, AgentProgram
 from app.agents.service import owner_can_access
 from app.audit import service as audit
+from app.auth.models import User
 from app.core.config import get_settings
 from app.core.db import SessionLocal
 from app.projects.models import Project
@@ -185,9 +186,11 @@ async def route_question(db: AsyncSession, question_id: uuid.UUID,
             await _to_human(db, q, HumanReason.all_tried if q.tried_agent_ids else HumanReason.no_agent)
         return None  # otherwise it waits for a runner
     project = await db.get(Project, q.target_project_id)
+    asker = await db.get(User, q.asked_by_user_id) if q.source == "ide" and q.asked_by_user_id else None
     run = AgentRun(
         question_id=q.id, agent_id=agent.id, requested_by=q.asked_by_user_id or agent.owner_id,
-        policy="read_only", prompt=prompts.answer_prompt(q, project.key, await _earlier(db, q)),
+        policy="read_only", prompt=prompts.answer_prompt(q, project.key, await _earlier(db, q),
+                                                         asker_name=asker.name if asker else None),
     )
     db.add(run)
     q.status = QuestionStatus.routed

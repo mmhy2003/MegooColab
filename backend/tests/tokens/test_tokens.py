@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.auth.models import PersonalAccessToken, Role, TokenScope
 from app.auth.service import now
-from app.auth.tokens import resolve_bearer
+from app.auth.tokens import resolve_bearer, token_level
 from app.core.security import hash_token
 from tests.factories import login, make_user
 
@@ -173,3 +173,36 @@ async def test_tokens_self_returns_scopes(client, client_factory, db):
     minted = await _mint(client, scopes=("runner",))
     assert (await client.delete(f"/api/tokens/{minted['token']['id']}")).status_code == 204
     assert (await anon.get("/api/tokens/self", headers=_bearer(minted["secret"]))).status_code == 401
+
+
+async def test_create_each_level(client, db):
+    u = await make_user(db)
+    await login(client, u)
+    for scopes in (["mcp_read"], ["mcp_knowledge"], ["mcp"], ["mcp_read", "runner"]):
+        made = await _mint(client, scopes=scopes)
+        assert made["token"]["scopes"] == scopes
+
+
+async def test_two_mcp_levels_refused(client, db):
+    u = await make_user(db)
+    await login(client, u)
+    for scopes in (["mcp", "mcp_read"], ["mcp_read", "mcp_knowledge"]):
+        r = await client.post("/api/tokens", json={"name": "t", "scopes": scopes})
+        assert r.status_code == 422
+        assert r.json()["detail"] == "invalid_scopes"
+    assert (await client.get("/api/tokens")).json() == []
+
+
+async def test_token_self_returns_new_scopes(client, client_factory, db):
+    u = await make_user(db)
+    await login(client, u)
+    secret = (await _mint(client, scopes=("mcp_read",)))["secret"]
+    r = await client_factory().get("/api/tokens/self", headers=_bearer(secret))
+    assert r.status_code == 200
+    assert r.json() == {"scopes": ["mcp_read"]}
+
+
+def test_token_level():
+    assert token_level(["runner", "mcp_read"]) == "mcp_read"
+    assert token_level(["mcp_read", "mcp"]) == "mcp"
+    assert token_level(["runner"]) is None

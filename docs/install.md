@@ -134,7 +134,8 @@ docker compose up -d
 ```
 
 Behind another reverse proxy or load balancer that handles TLS, keep `SITE_ADDRESS=:80`, set `HTTP_PORT` to a
-free port, proxy to it (WebSockets must be passed through: the live board and the runners use them), and still
+free port, proxy to it (WebSockets must be passed through: the live board and the runners use them; let a
+request run about 2 minutes, for IDE agents waiting on an answer, see section 11), and still
 set `PUBLIC_URL` to the public `https://` address and `COOKIE_SECURE=true`.
 
 Certificates live in the `caddy_data` volume; keep it to avoid asking Let's Encrypt for new ones.
@@ -276,9 +277,30 @@ What a developer does after receiving an invitation, in about 15 minutes:
    does and when it needs you.
 
 The runner's own guide, including the permission policies and service mode on each OS, is
-[runner/README.md](../runner/README.md). Agents can also use MegooColab's tools over MCP: create a token with
-the **MCP** scope and point the agent at `https://<your host>/api/mcp` with the header
-`Authorization: Bearer mgc_...`.
+[runner/README.md](../runner/README.md).
+
+### Connect your IDE
+
+When you work in your own IDE instead of through a MegooColab run, its agent (Claude Code, Codex, Cursor, VS Code,
+OMP) can still use the Knowledge Base, the memory, the projects' approved designs and plans, and ask another
+project how it does something. It talks to MegooColab over MCP at `https://<your host>/api/mcp`, with a personal
+access token sent as `Authorization: Bearer mgc_...`. An MCP token has one of three levels:
+
+- **Read and ask** (`mcp_read`, recommended for IDEs): reads the Knowledge Base, the memory, tasks and documents,
+  finds which project a repository is, and asks projects. Every other tool is refused.
+- **Knowledge** (`mcp_knowledge`): the same, and it also writes the Knowledge Base.
+- **Full** (`mcp`): every tool, as connect-only agents need.
+
+Avatar → **My agents** → **Connect your IDE** (`/settings/agents?tab=connect`) does it in a few minutes: create a
+token (Read and ask is preselected), copy the ready-made setup for your tool, with your host and the token filled
+in, and use **Test connection** to see when the token last called MegooColab. The server tells every connected
+agent to check MegooColab before it guesses how a project works; to make that a firm rule for the whole team, the
+same tab generates a block for `CLAUDE.md`, `AGENTS.md` or `.cursor/rules` naming the project, its Knowledge Base
+space and the projects it depends on.
+
+An agent that asks a project from the IDE gets the answer with `wait_for_answer`, which holds the call up to 120
+seconds. A reverse proxy in front of MegooColab should therefore let a request run about 2 minutes (Caddy as
+shipped does).
 
 ## 12. Upgrades
 

@@ -88,6 +88,8 @@ async def list_tokens(user: AuthedUser, db: DbSession) -> list[TokenOut]:
 async def create_token(body: CreateTokenIn, user: AuthedUser, db: DbSession) -> CreatedTokenOut:
     expires_at = now() + timedelta(days=body.expires_in_days) if body.expires_in_days else None
     scopes = list(dict.fromkeys(body.scopes))
+    if sum(str(s) in tokens.MCP_LEVELS for s in scopes) > 1:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_scopes")
     row, secret = await tokens.create_token(db, user, body.name.strip(), scopes, expires_at)
     await db.refresh(row)
     await audit.record(

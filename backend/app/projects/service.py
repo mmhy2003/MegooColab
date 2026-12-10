@@ -12,9 +12,10 @@ from app.projects.models import (
     BoardColumn,
     ColumnCategory,
     Project,
+    ProjectDependency,
     ProjectTeam,
 )
-from app.projects.schemas import ColumnOut, ProjectOut
+from app.projects.schemas import ColumnOut, ProjectOut, ProjectRef
 from app.teams.models import Team
 from app.teams.service import user_team_ids
 
@@ -43,7 +44,32 @@ async def project_out(db: AsyncSession, project: Project) -> ProjectOut:
         team_ids=sorted(await project_team_ids(db, project.id)),
         status=project.status,
         created_at=project.created_at,
+        depends_on=[ProjectRef(id=p.id, key=p.key, name=p.name) for p in await dependencies(db, project.id)],
     )
+
+
+async def dependencies(db: AsyncSession, project_id: uuid.UUID) -> list[Project]:
+    """The projects this one depends on, by key; archived ones stay listed."""
+    q = (
+        select(Project)
+        .join(ProjectDependency, ProjectDependency.depends_on_project_id == Project.id)
+        .where(ProjectDependency.project_id == project_id)
+        .order_by(Project.key)
+    )
+    return list((await db.execute(q)).scalars())
+
+
+async def set_dependencies(db: AsyncSession, project: Project, ids: list[uuid.UUID]) -> list[Project]:
+    """Replaces the list. Itself or a project that does not exist is refused (422 invalid_dependency)."""
+    wanted = list(dict.fromkeys(ids))
+    found = set((await db.execute(select(Project.id).where(Project.id.in_(wanted)))).scalars()) if wanted else set()
+    if project.id in wanted or found != set(wanted):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_dependency")
+    await db.execute(delete(ProjectDependency).where(ProjectDependency.project_id == project.id))
+    for pid in wanted:
+        db.add(ProjectDependency(project_id=project.id, depends_on_project_id=pid))
+    await db.flush()
+    return await dependencies(db, project.id)
 
 
 async def check_team_ids(db: AsyncSession, user: User, team_ids: set[uuid.UUID]) -> None:

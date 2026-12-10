@@ -9,6 +9,7 @@ import json
 import contextvars
 import uuid
 from collections.abc import AsyncIterator
+from datetime import timedelta
 
 from fastapi import HTTPException, status
 from mcp.server.mcpserver.exceptions import ToolError
@@ -21,8 +22,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.agent_runs.models import AgentRun, RunStatus
 from app.agent_runs.tokens import RUN_TOKEN_PREFIX, resolve_run_token
 from app.auth.deps import require_password_ok
-from app.auth.models import TokenScope, User, UserStatus
-from app.auth.tokens import resolve_bearer
+from app.auth.models import User, UserStatus
+from app.auth.tokens import resolve_bearer, token_level
 from app.core.db import SessionLocal
 from app.projects.models import Project
 from app.tasks.models import Task
@@ -33,6 +34,8 @@ current_mcp_user_id: contextvars.ContextVar[uuid.UUID | None] = contextvars.Cont
 )
 # the run behind a `mgr_` run token; None for a personal `mgc_` token
 current_run: contextvars.ContextVar[AgentRun | None] = contextvars.ContextVar("current_run", default=None)
+# the personal token's level (`mcp`, `mcp_knowledge`, `mcp_read`); None for a run token
+current_level: contextvars.ContextVar[str | None] = contextvars.ContextVar("current_level", default=None)
 
 
 @contextlib.asynccontextmanager
@@ -169,7 +172,8 @@ def _replay(messages: list[Message], then: Receive | None = None) -> Receive:
 
 
 class McpBearerAuth:
-    """Resolves `Authorization: Bearer <mcp-scope token or run token>`; anything else is 401 invalid_token."""
+    """Resolves `Authorization: Bearer <token with an MCP level or run token>`; anything else is 401 invalid_token.
+    A personal token's last use is stamped on every request (Test connection shows it)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -181,6 +185,7 @@ class McpBearerAuth:
         scheme, _, raw = Headers(scope=scope).get("authorization", "").partition(" ")
         user_id = None
         run = None
+        level = None
         raw = raw.strip()
         if scheme.lower() == "bearer" and raw:
             async with SessionLocal() as db:
@@ -190,8 +195,9 @@ class McpBearerAuth:
                         user_id, run = resolved_run[0].id, resolved_run[1]
                         db.expunge(run)
                 else:
-                    resolved = await resolve_bearer(db, raw, scope=TokenScope.mcp)
-                    if resolved is not None:
+                    resolved = await resolve_bearer(db, raw, stamp_every=timedelta(0))
+                    level = token_level(resolved[1].scopes) if resolved is not None else None
+                    if level is not None:  # a runner-only token has no level: refused
                         user_id = resolved[0].id
                         await db.commit()  # last_used_at
         if user_id is None:
@@ -204,8 +210,10 @@ class McpBearerAuth:
             receive = await _blanked_receive(run, receive)
         reset = current_mcp_user_id.set(user_id)
         reset_run = current_run.set(run)
+        reset_level = current_level.set(level)
         try:
             await self.app(scope, receive, send)
         finally:
+            current_level.reset(reset_level)
             current_run.reset(reset_run)
             current_mcp_user_id.reset(reset)

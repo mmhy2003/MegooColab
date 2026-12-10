@@ -14,8 +14,8 @@ const FOLDERS = [
   { id: "f3", parent_id: null, name: "Empty" },
 ];
 const DOCS = [
-  { id: "d1", folder_id: "f2", title: "Webhooks", latest_revision: 3, updated_at: "2026-10-20T10:00:00Z" },
-  { id: "d2", folder_id: null, title: "Readme", latest_revision: 1, updated_at: "2026-10-21T10:00:00Z" },
+  { id: "d1", folder_id: "f2", title: "Webhooks", latest_revision: 3, updated_at: "2026-10-20T10:00:00Z", pinned: false },
+  { id: "d2", folder_id: null, title: "Readme", latest_revision: 1, updated_at: "2026-10-21T10:00:00Z", pinned: false },
 ];
 
 function wrap(ui: ReactNode) {

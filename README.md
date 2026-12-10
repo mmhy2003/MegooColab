@@ -43,8 +43,12 @@ Install, login, service mode and the permission policies are described in
 [runner/README.md](runner/README.md).
 
 **MCP.** The server exposes an MCP endpoint (streamable HTTP, stateless) at `/api/mcp`.
-Create a personal access token with the `mcp` scope and send it as
-`Authorization: Bearer mgc_...`; a missing or invalid token gets HTTP 401.
+Send a personal access token with an MCP level as `Authorization: Bearer mgc_...`; a missing
+or invalid token gets HTTP 401. A token has one of three levels: **Read and ask** (`mcp_read`,
+recommended for IDEs), **Knowledge** (`mcp_knowledge`, which also writes the Knowledge Base) and
+**Full** (`mcp`, every tool, as connect-only agents need). **My agents → Connect your IDE**
+(`/settings/agents?tab=connect`) creates the token and gives the ready-to-copy setup for Claude
+Code, Codex, Cursor, VS Code and OMP; see [docs/install.md](docs/install.md#connect-your-ide).
 
 ## Development quick-start
 

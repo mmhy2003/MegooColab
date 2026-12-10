@@ -81,7 +81,8 @@ describe("Project settings rights", () => {
   it("a manager of an active project can edit everything", async () => {
     setup("manager");
     await screen.findByText("urgent");
-    expect(panel("General").getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(panel("General").getAllByRole("button", { name: "Save" })).toHaveLength(2); // the general form and Depends on
+    expect(panel("General").getByLabelText("Add a project")).toBeInTheDocument();
     expect(panel("Columns").getByRole("button", { name: "Add column", hidden: true })).toBeInTheDocument();
     // adding one: picked from a provider, or entered by hand
     expect(panel("Repositories").getByRole("button", { name: "Enter it by hand", hidden: true })).toBeInTheDocument();
@@ -112,7 +113,7 @@ describe("Project settings rights", () => {
     expect(core).not.toBeChecked();
     expect(panel("General").getByRole("checkbox", { name: "Ops" })).toBeChecked();
     expect(panel("General").queryByRole("checkbox", { name: "Sales" })).toBeNull();
-    fireEvent.click(panel("General").getByRole("button", { name: "Save" }));
+    fireEvent.click(panel("General").getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => (i as RequestInit | undefined)?.method === "PATCH")).toBe(true));
     const [, init] = fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === "PATCH")!;
     expect(JSON.parse((init as RequestInit).body as string).team_ids).toEqual(["t2"]);
