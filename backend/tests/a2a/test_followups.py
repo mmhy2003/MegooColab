@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.a2a import routing, service
 from app.a2a.models import Question
@@ -115,3 +115,56 @@ async def test_question_out_kb_document_readable_flag(client_factory, db, who):
     assert out["kb_document_readable"] is (who == "target_member")
     assert out["kb_document_id"] == r.json()["kb_document_id"]
     assert uuid.UUID(out["kb_document_id"])
+
+
+async def test_ide_follow_up_of_own_ide_question(db, tc_factory, client_factory):
+    tc = tc_factory(lifespan=True)
+    await _started(db, tc)
+    await _target(db, client_factory)
+    token = _personal(tc)
+    err, first = _tool(tc, token, "ask_project", project_key="QBB", question="How are retries signed?")
+    assert not err, first
+    err, out = _tool(tc, token, "ask_project", project_key="QBB", question="And the key?", follow_up_to=first["ref"])
+    assert not err, out
+    first_q = (await db.execute(select(Question).where(Question.number == 1))).scalar_one()
+    q = (await db.execute(select(Question).where(Question.number == 2))).scalar_one()
+    assert q.follow_up_of_id == first_q.id
+    assert [e.id for e in await service.follow_up_chain(db, q)] == [first_q.id]
+
+
+async def test_ide_follow_up_refuses_a_task_question(db, tc_factory, client_factory):
+    tc = tc_factory(lifespan=True)
+    _b, run = await _started(db, tc)
+    await _target(db, client_factory)
+    err, first = _tool(tc, await _run_token(run), "ask_project", project_key="QBB", question="Ours?")
+    assert not err and first["ref"] == "QBB-Q1", first
+    token = _personal(tc)
+    asked_by = (await db.execute(select(Question.asked_by_user_id))).scalar_one()
+    me = _tool(tc, token, "whoami")[1]
+    assert str(asked_by) == me["id"]  # the same person, only the task differs
+    err, text_ = _tool(tc, token, "ask_project", project_key="QBB", question="More?", follow_up_to="QBB-Q1")
+    assert err and "invalid_follow_up" in text_
+
+
+async def test_ide_follow_up_refuses_another_persons_question(db, tc_factory, client_factory):
+    tc = tc_factory(lifespan=True)
+    await _started(db, tc)
+    member, _mc = await _target(db, client_factory)
+    target = (await db.execute(select(Project.id).where(Project.key == "QBB"))).scalar_one()
+    db.add(Question(target_project_id=target, number=1, asked_by_user_id=member.id, title="t", body="t",
+                    status="answered", source="ide"))
+    await db.execute(update(Project).where(Project.id == target).values(next_question_number=2))
+    await db.commit()
+    err, text_ = _tool(tc, _personal(tc), "ask_project", project_key="QBB", question="More?", follow_up_to="QBB-Q1")
+    assert err and "invalid_follow_up" in text_
+
+
+async def test_ide_follow_up_refuses_another_project(db, tc_factory, client_factory):
+    tc = tc_factory(lifespan=True)
+    await _started(db, tc)
+    await _target(db, client_factory)
+    token = _personal(tc)
+    err, first = _tool(tc, token, "ask_project", project_key="PAY", question="How are retries signed?")
+    assert not err and first["ref"] == "PAY-Q1", first
+    err, text_ = _tool(tc, token, "ask_project", project_key="QBB", question="More?", follow_up_to="PAY-Q1")
+    assert err and "invalid_follow_up" in text_

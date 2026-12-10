@@ -185,7 +185,7 @@ async def ask(
     by_agent = agent_id is not None and task is not None  # an agent asking for its task, on its own
     earlier = None
     if follow_up_to is not None:
-        earlier = await _follow_up_target(db, task, project, follow_up_to)
+        earlier = await _follow_up_target(db, task, project, follow_up_to, user)
         answered_by = earlier.answered_by_agent_id
         if prefer_agent_id is None and prefer_program is None and answered_by is not None and answered_by in {
             a.id for a in await project_agents(db, project.id)
@@ -263,14 +263,16 @@ async def task_question_count(db: AsyncSession, task: Task) -> int:
     )
 
 
-async def _follow_up_target(db: AsyncSession, task: Task | None, project: Project, ref: str) -> Question:
-    """The earlier question a follow-up names: asked by this task (or its chat), of the same project."""
+async def _follow_up_target(db: AsyncSession, task: Task | None, project: Project, ref: str, user: User) -> Question:
+    """The earlier question a follow-up names, of the same project: asked by this task (or its chat), or, outside
+    a task, asked by the same person outside a task."""
     key, number = parse_ref(ref)
-    if task is None or key != project.key:
+    if key != project.key:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_follow_up")
+    asked_by = (Question.from_task_id.in_(_asking_tasks(task)) if task is not None
+                else Question.from_task_id.is_(None) & (Question.asked_by_user_id == user.id))
     q = await db.scalar(select(Question).where(
-        Question.target_project_id == project.id, Question.number == number,
-        Question.from_task_id.in_(_asking_tasks(task)),
+        Question.target_project_id == project.id, Question.number == number, asked_by,
     ))
     if q is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_follow_up")
