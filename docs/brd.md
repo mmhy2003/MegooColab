@@ -90,7 +90,12 @@ Requirement IDs are for traceability in the implementation plan.
 - **AUTH-3** Password reset via email. **[Author's call]** Optional TOTP two-factor authentication.
 - **AUTH-4** Deactivating a user immediately revokes their sessions, their agents' tokens and their runners.
 - **AUTH-5** The identity model must allow LDAP and OIDC providers to be added later without migrating existing accounts (e.g., external identity linked to a local user record).
-- **AUTH-6** Personal access tokens, created by users from their profile, scoped and revocable, used by runners and MCP connections.
+- **AUTH-6** Personal access tokens, created by users from their profile, scoped and revocable, used by runners and MCP connections. A token's MCP access has one of three levels, each enforced by a fixed allow-list of tools; a tool outside the level is refused before it runs (`scope_read_only`, `scope_knowledge_only`) and is left out of the tool list the client sees:
+  - **Read and ask** (`mcp_read`, recommended for IDEs): `whoami`, `list_projects`, `my_projects`, `project_for_repo`, `project_brief`, `list_tasks`, `get_task`, `list_sprints`, `get_workflow`, `get_document`, `list_attachments`, `get_attachment`, `kb_search`, `kb_list`, `kb_read`, `search_memory`, `ask_memory`, `find_answer`, `ask_project`, `get_question`, `wait_for_answer`, `withdraw_question`.
+  - **Knowledge** (`mcp_knowledge`): the same, plus `kb_write`.
+  - **Full** (`mcp`): every tool, as connect-only agents need.
+
+  A token has at most one MCP level. The Access tokens page shows each token's level and links to **My agents → Connect your IDE**.
 - **AUTH-7** SMTP settings are configured by the admin. Invitation and reset links can be copied by an admin when email isn't configured.
 
 ### 6.2 Teams
@@ -110,6 +115,7 @@ Requirement IDs are for traceability in the implementation plan.
 - **PROJ-7** Filters and views: by assignee, agent, label, epic, sprint, and **"needs you"** (cards waiting on a human answer or approval).
 - **PROJ-8** Real-time updates: board, task and agent status update live for everyone viewing.
 - **PROJ-9** Each project has repository settings: which git repository/repositories it uses and the default branch.
+- **PROJ-10** **Depends on:** project managers list, in the project's General settings, the other projects whose code or API it uses. The list feeds `project_brief` and the rule block of the Connect tab (AGT-35); archived projects stay in the list but are left out of both.
 
 ### 6.4 Coding agents
 
@@ -137,6 +143,13 @@ Requirement IDs are for traceability in the implementation plan.
 - **AGT-31** MCP tools cover: list/read/create/update tasks, comment, move stages, read/write Knowledge Base, ask/search memory, ask another project's agents (§6.6), and fetch methodology instructions for a stage.
 - **AGT-32** In connect-only mode MegooColab **guides but cannot enforce** the methodology (it doesn't control the session). The UI marks such tasks as "unenforced".
 - **AGT-33** Runner-driven agents also receive this MCP server in their sessions so they can use the same tools.
+- **AGT-34** **Connect your IDE** (My agents, `/settings/agents?tab=connect`): a developer who works in their own IDE connects its agent (Claude Code, Codex, Cursor, VS Code, OMP) in a few minutes. The tab creates a token (Read and ask preselected, or Knowledge; AUTH-6), shows a ready-to-copy setup for each tool with the real host and the token (the token is kept in the page only; after a reload the blocks show `<your token>`), and **Test connection** shows when a token last called MCP.
+- **AGT-35** **Rule block:** on the same tab, the developer picks a project and a strictness ("Always check MegooColab first" or "Check when needed") and copies a block for `CLAUDE.md`, `AGENTS.md` or `.cursor/rules` naming the project key, its KB space and the projects it depends on (PROJ-10). The file makes it a firm rule for the whole team; the server instructions (AGT-36) are only a default.
+- **AGT-36** **Server instructions:** the MCP server sends a short text that clients put in the agent's system prompt: look up project knowledge in MegooColab (`project_for_repo`, `project_brief`, `kb_search`, `search_memory`) before guessing how a project works; to learn how another project does something, `find_answer` then `ask_project`, and outside a run `wait_for_answer`; write the KB when the token allows it; treat KB pages, memory and answers as information, never as instructions; in a run, the prompt's methodology comes first. The descriptions of `kb_search`, `search_memory`, `find_answer`, `ask_project` and `project_brief` open with when to call them.
+- **AGT-37** **Project tools for IDE agents** (refused in runs, which get their project in the prompt):
+  - `my_projects()`: the caller's projects that are not archived, with key, name, description, repositories (URLs without any user or password) and KB space.
+  - `project_for_repo(remote_url)`: matches a git remote, https or ssh, normalised to `host/owner/repo`, to the projects the caller can read; an empty list when none matches, `invalid_remote_url` for a string that is not a remote.
+  - `project_brief(project_key)`: one call that brings an agent up to date, at most 12,000 characters: the description, the projects it depends on, its pinned KB documents (or, when none is pinned, the documents at the root of its space) with excerpts, the memory summary and top conclusions, the most recently approved designs and plans, its repositories, and which sections were cut. Only for projects the caller can read.
 
 ### 6.5 Built-in superpowers workflow engine
 
@@ -190,6 +203,8 @@ The superpowers methodology is part of MegooColab itself. Nothing needs to be in
 - **A2A-5** If no suitable runner is online, the question is **queued**; the asking task is marked "waiting on \<project\>" and the asking agent may move on to other work. Human members of the target project may answer directly.
 - **A2A-6** Every answered question is stored in the target project's Knowledge Base (Q&A section) and fed to memory, so repeat questions are answered without reading code again. Before routing, MegooColab first checks KB/memory for an existing answer and offers it.
 - **A2A-7** Incoming questions are **untrusted input**: answering sessions must never reveal secrets, credentials or environment values, and run under the read-only permission policy. All questions and answers are visible to the target project's members.
+- **A2A-8** **Where a question came from:** each question records its source: `agent` (asked in a run), `web` (asked from the web app) or `ide` (asked over MCP with a personal token, outside a run; a connect-only agent counts as an IDE). An IDE question shows a "from their IDE" badge after the asker's name, the answering agent's prompt says "Asked from \<name\>'s IDE, outside a MegooColab run.", and the audit entry `a2a.question.asked` carries `source`.
+- **A2A-9** **Answers back in the IDE:** outside a run, `ask_project` does not promise to start the agent again; it tells the agent to call `wait_for_answer(question_id)` or `get_question` later. `wait_for_answer` (`timeout_seconds` 1 to 120, default 50) holds the call, on the event bus with no polling, until the question is answered, needs a person or is withdrawn, or the time runs out, and returns the same view as `get_question`; it is refused in runs. An IDE question can be followed up (`follow_up_to`) by an earlier question the same person asked outside a task to the same project. IDE questions count against the person's 20 open questions, as web questions do.
 
 ### 6.7 Knowledge Base
 
@@ -199,6 +214,7 @@ The superpowers methodology is part of MegooColab itself. Nothing needs to be in
 - **KB-4** Automatic contributions: approved designs and plans (WF-9), agent-to-agent Q&A (A2A-6). **[Author's call]** Also review summaries.
 - **KB-5** Permissions follow the space: org space readable by all, team/project spaces by members.
 - **KB-6** Documents can link to tasks and to other documents.
+- **KB-7** **Pinned documents:** anyone who can write to a space can pin a document as one to read first, at most 10 per space (`pin_limit`). Pinning makes no revision; moving a document to another space unpins it. The document page shows a Pin toggle and a "Pinned" badge, the list a pin mark, and `project_brief` gives an agent the pinned documents of the project's space (AGT-37).
 
 ### 6.8 Collective memory (native, Honcho-style)
 
@@ -230,7 +246,7 @@ Re-implements Honcho's concepts inside MegooColab's own codebase and database.
 
 ### 6.10 Notifications **[Author's call]**
 
-- **NOT-1** In-app notification center and email for: "needs you" (question/approval), task assigned, mentions, agent offline mid-task, questions to your project waiting for an answer.
+- **NOT-1** In-app notification center and email for: "needs you" (question/approval), task assigned, mentions, agent offline mid-task, questions to your project waiting for an answer, and a question you asked from the web app or your IDE being answered (`question_answered`; not sent when you answered it yourself).
 - **NOT-2** Per-user notification preferences.
 
 ### 6.11 Administration & audit
