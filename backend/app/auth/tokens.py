@@ -55,9 +55,10 @@ async def create_token(
 
 
 async def resolve_bearer(
-    db: AsyncSession, raw: str, scope: TokenScope | None = None
+    db: AsyncSession, raw: str, scope: TokenScope | None = None, *, stamp_every: timedelta = LAST_USED_EVERY
 ) -> tuple[User, PersonalAccessToken] | None:
-    """The active user and token behind a raw bearer token, or None for any failure."""
+    """The active user and token behind a raw bearer token, or None for any failure. Its last use is stamped at
+    most once per `stamp_every`."""
     token = (
         await db.execute(
             select(PersonalAccessToken).where(PersonalAccessToken.token_hash == hash_token(raw))
@@ -73,7 +74,7 @@ async def resolve_bearer(
     user = await db.get(User, token.user_id)
     if user is None or user.status != UserStatus.active:
         return None
-    if token.last_used_at is None or ts - token.last_used_at >= LAST_USED_EVERY:
+    if token.last_used_at is None or ts - token.last_used_at >= stamp_every:
         token.last_used_at = ts
     return user, token
 
