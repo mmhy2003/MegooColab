@@ -105,6 +105,23 @@ class ProjectTeam(Base):
     )
 
 
+class ProjectDependency(Base):
+    """A project whose code or API this project uses (MC-344)."""
+
+    __tablename__ = "project_dependencies"
+    __table_args__ = (
+        CheckConstraint("project_id <> depends_on_project_id", name="project_dependencies_not_self_check"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE", name="project_dependencies_project_id_fkey"), primary_key=True
+    )
+    depends_on_project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE", name="project_dependencies_depends_on_project_id_fkey"),
+        primary_key=True,
+    )
+
+
 class BoardColumn(IdMixin, Base):
     __tablename__ = "board_columns"
 

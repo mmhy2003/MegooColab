@@ -71,6 +71,9 @@ class Question(IdMixin, Base):
         MutableList.as_mutable(JSONB), default=list, server_default=text("'[]'::jsonb")
     )
     answer_source: Mapped[str | None] = mapped_column(String(10))
+    # where it was asked: agent (a run asking for its task), web (the web app), ide (a personal token over MCP,
+    # outside a run)
+    source: Mapped[str] = mapped_column(String(10), default="web", server_default="web")
     answered_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     answered_by_agent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agents.id", ondelete="SET NULL"))
     draft_md: Mapped[str | None] = mapped_column(Text)
