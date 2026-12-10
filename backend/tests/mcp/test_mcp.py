@@ -100,7 +100,7 @@ async def test_tools_list_contains_expected_names(app, client, db, mcp_running):
         "submit_review", "report_finish", "report_test_failures", "report_pr_fix", "submit_pr_review", "show_mockup", "record_decision", "record_tests",
         "kb_search", "kb_list", "kb_read", "kb_write", "kb_draft_read", "kb_draft_submit", "submit_cron_report",
         "search_memory", "ask_memory",
-        "find_answer", "ask_project", "get_question", "withdraw_question", "submit_answer",
+        "find_answer", "ask_project", "get_question", "withdraw_question", "wait_for_answer", "submit_answer",
         "list_attachments", "get_attachment",
     }
     # the endpoint works without a trailing slash and other API routes are unaffected
