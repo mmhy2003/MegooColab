@@ -1,10 +1,10 @@
 "use client";
 
 import { KeyRound } from "lucide-react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { McpSetup } from "@/components/agents/McpSetup";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { CopyField } from "@/components/ui/CopyField";
@@ -15,12 +15,12 @@ import { Select } from "@/components/ui/Select";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
 import { qk } from "@/lib/queries";
+import { CONNECT_HREF, MCP_LEVELS, SCOPE_LABEL, type McpLevel } from "@/lib/tokens";
 import type { AccessToken, CreatedToken, TokenScope } from "@/lib/types";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ScrollX } from "@/components/ui/ScrollX";
 import { usePageTitle } from "@/lib/title";
 
-const SCOPE_LABEL: Record<TokenScope, string> = { mcp: "MCP", runner: "Runner" };
 const EXPIRY = [
   { value: "", label: "Never" },
   { value: "30", label: "30 days" },
@@ -37,10 +37,12 @@ const when = (iso: string | null, empty: string) => (iso ? new Date(iso).toLocal
 function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
-  const [scopes, setScopes] = useState<TokenScope[]>(["mcp"]);
+  const [level, setLevel] = useState<McpLevel | null>("mcp");
+  const [runner, setRunner] = useState(false);
   const [expiry, setExpiry] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
+  const scopes: TokenScope[] = [...(level ? [level] : []), ...(runner ? (["runner"] as const) : [])];
 
   const create = useMutation({
     mutationFn: () =>
@@ -54,9 +56,6 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
     },
     onError: (err) => setError(errorMessage(err)),
   });
-
-  const toggle = (s: TokenScope) =>
-    setScopes((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]));
 
   return (
     <Dialog open title={secret ? "Token created" : "New access token"} onClose={onClose}>
@@ -79,14 +78,18 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
         >
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Laptop runner" required maxLength={100} />
           <fieldset className="space-y-1">
-            <legend className="text-xs tracking-wider text-muted-foreground uppercase">Scopes</legend>
-            {(["mcp", "runner"] as const).map((s) => (
-              <label key={s} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={scopes.includes(s)} onChange={() => toggle(s)} />
-                {SCOPE_LABEL[s]}
+            <legend className="text-xs tracking-wider text-muted-foreground uppercase">MCP access</legend>
+            {[null, ...MCP_LEVELS].map((l) => (
+              <label key={l ?? "none"} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="mcp-level" checked={level === l} onChange={() => setLevel(l)} />
+                {l ? SCOPE_LABEL[l] : "None"}
               </label>
             ))}
           </fieldset>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={runner} onChange={(e) => setRunner(e.target.checked)} />
+            {SCOPE_LABEL.runner}
+          </label>
           <Select label="Expires" value={expiry} onChange={(e) => setExpiry(e.target.value)}>
             {EXPIRY.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -178,10 +181,10 @@ export default function TokensPage() {
             </table>
           </ScrollX>
         </div>
-        <section className="card space-y-3 p-4">
-          <h2 className="text-sm font-bold text-cyan-ink">Connect a coding tool over MCP</h2>
-          <McpSetup />
-        </section>
+        <p className="text-sm text-muted-foreground">
+          To connect Claude Code, Codex, Cursor or VS Code, use{" "}
+          <Link href={CONNECT_HREF} className="text-cyan-ink underline">Connect your IDE</Link>.
+        </p>
         {creating && <CreateTokenDialog onClose={() => setCreating(false)} />}
       </div>
       {dialog}

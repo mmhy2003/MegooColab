@@ -39,9 +39,9 @@ LIST_LIMIT = 100
 async def targets(_user: AuthedUser, db: DbSession) -> list[Target]:
     """Every project can be asked (A2A-1) except an archived one, so their keys and names are listed for addressing."""
     rows = await db.execute(
-        select(Project.key, Project.name).where(Project.status != ProjectStatus.archived).order_by(Project.key)
+        select(Project.id, Project.key, Project.name).where(Project.status != ProjectStatus.archived).order_by(Project.key)
     )
-    return [Target(key=k, name=n) for k, n in rows]
+    return [Target(id=i, key=k, name=n) for i, k, n in rows]
 
 
 @router.get("/api/questions/targets/{key}/agents")
@@ -65,7 +65,7 @@ async def ask(body: AskIn, request: Request, user: AuthedUser, db: DbSession) ->
     q, suggestions = await service.ask(
         db, user, project_key=body.project_key, body=body.body, title=body.title, context=body.context,
         task_key=body.task_key, prefer_agent_id=body.prefer_agent_id, prefer_program=body.prefer_program,
-        if_busy=body.if_busy,
+        if_busy=body.if_busy, source="web",
     )
     out = AskQuestionOut(question=await service.question_out(db, user, q), suggestions=suggestions)
     await engine.dispatch_queued(db)  # an answering run may have been queued on a live runner

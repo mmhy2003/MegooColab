@@ -103,6 +103,38 @@ def repo_path(repo_url: str) -> str | None:
     return path if "/" in path else None
 
 
+def repo_identity(remote: str) -> str | None:
+    """host/owner/repo of a git remote, lower case, without user, port, .git or trailing slash, so an https, ssh
+    and scp remote of one repository compare equal; None when it is not a repository remote."""
+    if not isinstance(remote, str):
+        return None
+    raw = remote.strip()
+    m = _SCP.match(raw)
+    if m and "://" not in raw:
+        host = raw.split("@", 1)[1].split(":", 1)[0]
+        path = repo_path(raw)
+    else:
+        parts = urlsplit(raw)
+        if parts.scheme not in ("http", "https", "ssh", "git+ssh"):
+            return None
+        host = parts.hostname
+        path = repo_path(parts._replace(scheme="ssh").geturl() if parts.scheme == "git+ssh" else raw)
+    if not host or path is None:
+        return None
+    return f"{host}/{path}".lower()
+
+
+def strip_credentials(url: str) -> str:
+    """A repository URL without the user and password it may carry (the port stays); anything else unchanged."""
+    raw = url.strip()
+    if _SCP.match(raw) and "://" not in raw:
+        return raw.split("@", 1)[1]
+    parts = urlsplit(raw)
+    if parts.scheme and "@" in parts.netloc:
+        return parts._replace(netloc=parts.netloc.rsplit("@", 1)[1]).geturl()
+    return url
+
+
 # the hosted services: a connection to one needs no address of its own
 HOSTED: dict[GitKind, str] = {GitKind.github: "https://github.com", GitKind.gitlab: "https://gitlab.com"}
 

@@ -5,7 +5,7 @@ import { type Question, statusLine, waitingAgent, waitStatusLine } from "@/lib/q
 const queued = (preference: Question["preference"]): Question => ({
   id: "q1",
   ref: "PAY-Q1",
-  target: { key: "PAY", name: "Payments" },
+  target: { id: "p1", key: "PAY", name: "Payments" },
   title: "How are webhooks signed?",
   body: "How are webhooks signed?",
   context: "",
@@ -34,6 +34,7 @@ const queued = (preference: Question["preference"]): Question => ({
   can_assign: false,
   resends_left: 3,
   resent_by: null,
+  source: "web",
 });
 
 const slwOmp = { id: "a1", name: "slw-omp" };

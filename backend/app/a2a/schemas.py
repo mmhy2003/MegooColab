@@ -49,6 +49,7 @@ class Suggestion(BaseModel):
 
 
 class Target(BaseModel):
+    id: uuid.UUID
     key: str
     name: str
 
@@ -116,6 +117,9 @@ class AssignIn(BaseModel):
     agent_id: uuid.UUID | None  # None: any agent of the project (the preference is removed)
 
 
+QuestionSource = Literal["agent", "web", "ide"]  # an agent's run, the web app, an IDE's personal token
+
+
 class QuestionOut(BaseModel):
     id: uuid.UUID
     ref: str
@@ -136,6 +140,7 @@ class QuestionOut(BaseModel):
     from_task: TaskRef | None
     follow_up_of: FollowUpRef | None = None  # the earlier question this one follows
     asked_by: Who
+    source: QuestionSource
     preference: Preference | None  # None: any free agent
     kb_document_id: uuid.UUID | None
     kb_document_readable: bool  # the Q&A document lives in the target project's space

@@ -91,6 +91,8 @@ class KbDocument(IdMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # pinned to read first (MC-344); at most 10 per space
+    pinned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     search_tsv: Mapped[str | None] = mapped_column(
         TSVECTOR,
         Computed(

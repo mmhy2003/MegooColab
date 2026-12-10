@@ -5,7 +5,7 @@ import re
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from app.teams.models import Team
 
 BODY_MAX = 500_000
 TITLE_MAX = 200
+PIN_LIMIT = 10
 CONTEXT_LINES = 3
 # above this many line pairs in the changed part, the diff is one coarse replacement (difflib is quadratic)
 MAX_DIFF_CELLS = 4_000_000
@@ -229,12 +230,43 @@ async def update_document(
     return doc
 
 
+async def set_pinned(db: AsyncSession, user: User, doc: KbDocument, space: KbSpace, pinned: bool) -> KbDocument:
+    """Pins or unpins a document. Not an edit: no revision, `updated_at` kept, nothing re-indexed or learned."""
+    # the space row lock serialises pins in one space, so two cannot both pass the count
+    await db.execute(select(KbSpace.id).where(KbSpace.id == space.id).with_for_update())
+    doc = await lock_document(db, doc.id)
+    if (doc.pinned_at is not None) == pinned:
+        return doc
+    if pinned:
+        count = (
+            await db.execute(
+                select(func.count()).select_from(KbDocument)
+                .where(KbDocument.space_id == space.id, KbDocument.pinned_at.is_not(None))
+            )
+        ).scalar_one()
+        if count >= PIN_LIMIT:
+            raise HTTPException(status.HTTP_409_CONFLICT, "pin_limit")
+    # updated_at has an onupdate: setting it to itself keeps its value
+    await db.execute(
+        update(KbDocument).where(KbDocument.id == doc.id)
+        .values(pinned_at=func.now() if pinned else None, updated_at=KbDocument.updated_at)
+    )
+    await audit.record(db, "kb.document.pinned" if pinned else "kb.document.unpinned", actor_id=user.id,
+                       target_type="kb_document", target_id=doc.id, data={"space_id": str(space.id)})
+    await _changed(db, doc, space)
+    await db.flush()
+    await db.refresh(doc)
+    return doc
+
+
 async def move_document(
     db: AsyncSession, user: User, doc: KbDocument, *, space: KbSpace, folder_id: uuid.UUID | None
 ) -> KbDocument:
     await _check_folder(db, space.id, folder_id)
     doc = await lock_document(db, doc.id)
     old_space = await db.get(KbSpace, doc.space_id)
+    if space.id != old_space.id:
+        doc.pinned_at = None  # a pin is a choice for one space
     doc.space_id = space.id
     doc.folder_id = folder_id
     doc.updated_at = func.now()

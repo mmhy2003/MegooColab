@@ -161,6 +161,7 @@ async def ask(
     if_busy: str = "wait",
     wait: bool = False,
     follow_up_to: str | None = None,
+    source: str = "web",
 ) -> tuple[Question, list[Suggestion]]:
     if user.role == Role.viewer:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
@@ -184,7 +185,7 @@ async def ask(
     by_agent = agent_id is not None and task is not None  # an agent asking for its task, on its own
     earlier = None
     if follow_up_to is not None:
-        earlier = await _follow_up_target(db, task, project, follow_up_to)
+        earlier = await _follow_up_target(db, task, project, follow_up_to, user)
         answered_by = earlier.answered_by_agent_id
         if prefer_agent_id is None and prefer_program is None and answered_by is not None and answered_by in {
             a.id for a in await project_agents(db, project.id)
@@ -213,7 +214,7 @@ async def ask(
         asked_by_user_id=user.id, asked_by_agent_id=agent_id, title=title, body=body, context=context,
         prefer_agent_id=prefer_agent_id, prefer_program=prefer_program,
         prefer_only=if_busy == "wait" and (prefer_agent_id is not None or prefer_program is not None),
-        wait=wait and by_agent, follow_up_of_id=earlier.id if earlier is not None else None,
+        wait=wait and by_agent, follow_up_of_id=earlier.id if earlier is not None else None, source=source,
     )
     db.add(q)
     await db.flush()
@@ -226,7 +227,8 @@ async def ask(
                            {"question_id": str(q.id), "target_key": project.key, "number": number,
                             "follow_up_of_number": earlier.number if earlier is not None else None})
     await audit.record(db, "a2a.question.asked", actor_id=user.id, target_type="question", target_id=q.id,
-                       data={"target": project.key, "number": number, "agent_id": str(agent_id) if agent_id else None})
+                       data={"target": project.key, "number": number, "agent_id": str(agent_id) if agent_id else None,
+                             "source": source})
     await notify(db, q)
     from app.a2a.routing import route_question  # local: routing imports this module
 
@@ -261,14 +263,16 @@ async def task_question_count(db: AsyncSession, task: Task) -> int:
     )
 
 
-async def _follow_up_target(db: AsyncSession, task: Task | None, project: Project, ref: str) -> Question:
-    """The earlier question a follow-up names: asked by this task (or its chat), of the same project."""
+async def _follow_up_target(db: AsyncSession, task: Task | None, project: Project, ref: str, user: User) -> Question:
+    """The earlier question a follow-up names, of the same project: asked by this task (or its chat), or, outside
+    a task, asked by the same person outside a task."""
     key, number = parse_ref(ref)
-    if task is None or key != project.key:
+    if key != project.key:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_follow_up")
+    asked_by = (Question.from_task_id.in_(_asking_tasks(task)) if task is not None
+                else Question.from_task_id.is_(None) & (Question.asked_by_user_id == user.id))
     q = await db.scalar(select(Question).where(
-        Question.target_project_id == project.id, Question.number == number,
-        Question.from_task_id.in_(_asking_tasks(task)),
+        Question.target_project_id == project.id, Question.number == number, asked_by,
     ))
     if q is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_follow_up")
@@ -577,14 +581,14 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
     resendable = q.status in (QuestionStatus.needs_human, QuestionStatus.queued) and await may_resend(db, user, q)
     resent_by = await db.get(User, q.resent_by_user_id) if q.resent_by_user_id else None
     return QuestionOut(
-        id=q.id, ref=ref_of(project, q), target=Target(key=project.key, name=project.name), title=q.title,
+        id=q.id, ref=ref_of(project, q), target=Target(id=project.id, key=project.key, name=project.name), title=q.title,
         body=q.body, context=q.context, status=q.status, answer_md=q.answer_md,
         citations=[Citation(**c) for c in q.citations or []], answer_source=q.answer_source,
         answered_by=await _who(db, q.answered_by_user_id, q.answered_by_agent_id),
         answering=await _answering(db, q), draft=draft,
         reject_reason=q.reject_reason, redacted=q.redacted, attempts=q.attempts, from_task=task_ref, follow_up_of=await _follow_up_ref(db, q),
         asked_by=await _who(db, q.asked_by_user_id, q.asked_by_agent_id), preference=await _preference(db, q),
-        kb_document_id=q.kb_document_id,
+        kb_document_id=q.kb_document_id, source=q.source,
         kb_document_readable=await _kb_document_readable(db, user, q), created_at=q.created_at, answered_at=q.answered_at,
         can_answer=is_open and await can_answer_question(db, user, q), can_approve=approver,
         can_withdraw=is_open and await may_withdraw(db, user, q), human_reason=await human_reason(db, q),
@@ -651,6 +655,14 @@ async def on_answered(db: AsyncSession, q: Question) -> None:
     await audit.record(db, "a2a.question.answered", actor_id=q.answered_by_user_id, target_type="question",
                        target_id=q.id, data={"source": q.answer_source})
     await worktrees.released(db, question_ids=[q.id])
+    if q.source in ("ide", "web") and q.asked_by_user_id is not None:
+        self_answer = q.answered_by_agent_id is None and q.answered_by_user_id == q.asked_by_user_id
+        if not self_answer:
+            # question_id only: the asker is often not a member of the target project
+            project = await db.get(Project, q.target_project_id)
+            await notifications.notify(db, [q.asked_by_user_id], Kind.question_answered,
+                                       title=f"{ref_of(project, q)} was answered", body=q.title,
+                                       link=f"/questions/{q.id}", question_id=q.id)
     await notify(db, q)
 
 

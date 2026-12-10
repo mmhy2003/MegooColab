@@ -13,14 +13,24 @@ from app.core.security import hash_token
 TOKEN_PREFIX = "mgc_"
 LAST_USED_EVERY = timedelta(minutes=1)
 
+# highest first: a token that somehow carries two levels gets the highest
+MCP_LEVELS = (TokenScope.mcp.value, TokenScope.mcp_knowledge.value, TokenScope.mcp_read.value)
+
 __all__ = [
+    "MCP_LEVELS",
     "TokenScope",
     "create_token",
     "hash_token",
     "resolve_bearer",
     "revoke_token",
     "revoke_user_tokens",
+    "token_level",
 ]
+
+
+def token_level(scopes) -> str | None:
+    """The MCP level a token's scopes give (`mcp`, `mcp_knowledge`, `mcp_read`), or None without one."""
+    return next((s for s in MCP_LEVELS if s in scopes), None)
 
 
 async def create_token(
@@ -45,9 +55,10 @@ async def create_token(
 
 
 async def resolve_bearer(
-    db: AsyncSession, raw: str, scope: TokenScope | None = None
+    db: AsyncSession, raw: str, scope: TokenScope | None = None, *, stamp_every: timedelta = LAST_USED_EVERY
 ) -> tuple[User, PersonalAccessToken] | None:
-    """The active user and token behind a raw bearer token, or None for any failure."""
+    """The active user and token behind a raw bearer token, or None for any failure. Its last use is stamped at
+    most once per `stamp_every`."""
     token = (
         await db.execute(
             select(PersonalAccessToken).where(PersonalAccessToken.token_hash == hash_token(raw))
@@ -63,7 +74,7 @@ async def resolve_bearer(
     user = await db.get(User, token.user_id)
     if user is None or user.status != UserStatus.active:
         return None
-    if token.last_used_at is None or ts - token.last_used_at >= LAST_USED_EVERY:
+    if token.last_used_at is None or ts - token.last_used_at >= stamp_every:
         token.last_used_at = ts
     return user, token
 

@@ -8,6 +8,7 @@ import { AddAgentDialog } from "@/components/agents/AddAgentDialog";
 import { AgentsTab } from "@/components/agents/AgentsTab";
 import { usableRunnerTokens } from "@/components/agents/MachineField";
 import { RunnerTab } from "@/components/agents/RunnerTab";
+import { ConnectTab } from "@/components/connect/ConnectTab";
 import { ToolsTab } from "@/components/hub/ToolsTab";
 import { Button } from "@/components/ui/Button";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -19,7 +20,7 @@ import { qk } from "@/lib/queries";
 import type { AccessToken, Agent, Project } from "@/lib/types";
 import { usePageTitle } from "@/lib/title";
 
-const TAB_IDS = ["agents", "tools", "runner"] as const;
+const TAB_IDS = ["agents", "tools", "runner", "connect"] as const;
 type Tab = (typeof TAB_IDS)[number];
 
 function MyAgents() {
@@ -60,6 +61,7 @@ function MyAgents() {
             { id: "agents", label: "Agents" },
             { id: "tools", label: "Tools", mark: !!summary.data?.out_of_step, markLabel: "machines out of step" },
             { id: "runner", label: "Runner" },
+            { id: "connect", label: "Connect your IDE" },
           ]}
           value={tab}
           onChange={setTab}
@@ -82,6 +84,9 @@ function MyAgents() {
       </TabPanel>
       <TabPanel id="runner" active={tab === "runner"}>
         <RunnerTab onAddAgent={(machine) => setAdding({ machine })} />
+      </TabPanel>
+      <TabPanel id="connect" active={tab === "connect"}>
+        <ConnectTab />
       </TabPanel>
       {adding && (
         <AddAgentDialog

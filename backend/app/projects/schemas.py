@@ -19,6 +19,12 @@ class ProjectIn(BaseModel):
     team_ids: list[uuid.UUID] = Field(min_length=1)
 
 
+class ProjectRef(BaseModel):
+    id: uuid.UUID
+    key: str
+    name: str
+
+
 class ProjectPatch(BaseModel):
     name: NoNulStr | None = Field(default=None, min_length=1, max_length=200)
     description: NoNulStr | None = None
@@ -33,6 +39,7 @@ class ProjectPatch(BaseModel):
     auto_start_next: bool | None = None
     auto_start_limit: int | None = Field(default=None, ge=1, le=10)
     team_ids: list[uuid.UUID] | None = Field(default=None, min_length=1)
+    depends_on_ids: list[uuid.UUID] | None = Field(default=None, max_length=20)  # MC-344: replaces the whole list
 
 
 class ProjectOut(BaseModel):
@@ -55,6 +62,7 @@ class ProjectOut(BaseModel):
     team_ids: list[uuid.UUID]
     status: ProjectStatus
     created_at: datetime
+    depends_on: list[ProjectRef] = []
 
 
 class ProjectStatusIn(BaseModel):
