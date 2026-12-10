@@ -44,6 +44,7 @@ class TreeDoc(BaseModel):
     title: str
     latest_revision: int
     updated_at: datetime
+    pinned: bool
 
 
 class TreeOut(BaseModel):
@@ -64,6 +65,10 @@ class DocumentUpdate(BaseModel):
     title: NoNulStr | None = Field(default=None, min_length=1, max_length=TITLE_MAX)
     body_md: NoNulStr | None = None
     summary: NoNulStr | None = Field(default=None, max_length=SUMMARY_MAX)
+
+
+class PinIn(BaseModel):
+    pinned: bool
 
 
 class KbMoveIn(BaseModel):
@@ -94,6 +99,7 @@ class KbDocumentOut(BaseModel):
     updated_by: Author
     can_write: bool
     can_delete: bool
+    pinned: bool
 
 
 class RevisionSummary(BaseModel):

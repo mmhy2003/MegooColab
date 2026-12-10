@@ -18,6 +18,7 @@ from app.kb.schemas import (
     FolderPatch,
     KbDocumentOut,
     KbMoveIn,
+    PinIn,
     Resolved,
     ResolveIn,
     RevisionOut,
@@ -55,6 +56,7 @@ async def document_out(db, user: User, doc: KbDocument, space: KbSpace) -> KbDoc
                                         latest.author_agent_id if latest else None),
         can_write=await access.can_write(db, user, space),
         can_delete=await access.can_delete_document(db, user, doc, space),
+        pinned=doc.pinned_at is not None,
     )
 
 
@@ -107,7 +109,7 @@ async def space_tree(space_id: uuid.UUID, user: AuthedUser, db: DbSession) -> Tr
     return TreeOut(
         folders=[FolderOut(id=f.id, parent_id=f.parent_id, name=f.name) for f in folders],
         documents=[TreeDoc(id=d.id, folder_id=d.folder_id, title=d.title, latest_revision=d.latest_revision,
-                           updated_at=d.updated_at) for d in docs],
+                           updated_at=d.updated_at, pinned=d.pinned_at is not None) for d in docs],
     )
 
 
@@ -161,6 +163,13 @@ async def move_document(doc_id: uuid.UUID, body: KbMoveIn, user: AuthedUser, db:
     target = await access.get_space_for(db, user, body.space_id, write=True)
     doc = await service.move_document(db, user, doc, space=target, folder_id=body.folder_id)
     return await document_out(db, user, doc, target)
+
+
+@router.post("/api/kb/documents/{doc_id}/pin")
+async def pin_document(doc_id: uuid.UUID, body: PinIn, user: AuthedUser, db: DbSession) -> KbDocumentOut:
+    doc, space = await access.get_document_for(db, user, doc_id, write=True)
+    doc = await service.set_pinned(db, user, doc, space, body.pinned)
+    return await document_out(db, user, doc, space)
 
 
 @router.delete("/api/kb/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
