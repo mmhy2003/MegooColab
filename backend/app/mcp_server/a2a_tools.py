@@ -80,8 +80,10 @@ async def _next_update(queue, user_id, project_id, timeout: float) -> None:
 def register_a2a_tools(mcp: MCPServer) -> None:
     @mcp.tool()
     async def find_answer(project_key: str, question: str) -> dict[str, Any]:
-        """Before asking another project, look for an existing answer in its Knowledge Base and the memory.
-        Returns up to 5 suggestions {kind, id, title, snippet, link}; read them with kb_read or search_memory."""
+        """Call this first when you need to know how another project does something (its API, a data format, an
+        integration): looks for an existing answer in its answered questions, its Knowledge Base and the memory.
+        Returns up to 5 suggestions {kind, id, title, snippet, link}; read them with kb_read or search_memory. If
+        none answers you, call ask_project."""
         _refuse_answer_runs()
         await ai_or_tool_error()
         async with tool_session() as (db, user):
