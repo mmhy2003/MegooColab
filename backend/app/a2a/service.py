@@ -161,6 +161,7 @@ async def ask(
     if_busy: str = "wait",
     wait: bool = False,
     follow_up_to: str | None = None,
+    source: str = "web",
 ) -> tuple[Question, list[Suggestion]]:
     if user.role == Role.viewer:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
@@ -213,7 +214,7 @@ async def ask(
         asked_by_user_id=user.id, asked_by_agent_id=agent_id, title=title, body=body, context=context,
         prefer_agent_id=prefer_agent_id, prefer_program=prefer_program,
         prefer_only=if_busy == "wait" and (prefer_agent_id is not None or prefer_program is not None),
-        wait=wait and by_agent, follow_up_of_id=earlier.id if earlier is not None else None,
+        wait=wait and by_agent, follow_up_of_id=earlier.id if earlier is not None else None, source=source,
     )
     db.add(q)
     await db.flush()
@@ -226,7 +227,8 @@ async def ask(
                            {"question_id": str(q.id), "target_key": project.key, "number": number,
                             "follow_up_of_number": earlier.number if earlier is not None else None})
     await audit.record(db, "a2a.question.asked", actor_id=user.id, target_type="question", target_id=q.id,
-                       data={"target": project.key, "number": number, "agent_id": str(agent_id) if agent_id else None})
+                       data={"target": project.key, "number": number, "agent_id": str(agent_id) if agent_id else None,
+                             "source": source})
     await notify(db, q)
     from app.a2a.routing import route_question  # local: routing imports this module
 
@@ -584,7 +586,7 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         answering=await _answering(db, q), draft=draft,
         reject_reason=q.reject_reason, redacted=q.redacted, attempts=q.attempts, from_task=task_ref, follow_up_of=await _follow_up_ref(db, q),
         asked_by=await _who(db, q.asked_by_user_id, q.asked_by_agent_id), preference=await _preference(db, q),
-        kb_document_id=q.kb_document_id,
+        kb_document_id=q.kb_document_id, source=q.source,
         kb_document_readable=await _kb_document_readable(db, user, q), created_at=q.created_at, answered_at=q.answered_at,
         can_answer=is_open and await can_answer_question(db, user, q), can_approve=approver,
         can_withdraw=is_open and await may_withdraw(db, user, q), human_reason=await human_reason(db, q),

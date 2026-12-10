@@ -65,7 +65,7 @@ async def ask(body: AskIn, request: Request, user: AuthedUser, db: DbSession) ->
     q, suggestions = await service.ask(
         db, user, project_key=body.project_key, body=body.body, title=body.title, context=body.context,
         task_key=body.task_key, prefer_agent_id=body.prefer_agent_id, prefer_program=body.prefer_program,
-        if_busy=body.if_busy,
+        if_busy=body.if_busy, source="web",
     )
     out = AskQuestionOut(question=await service.question_out(db, user, q), suggestions=suggestions)
     await engine.dispatch_queued(db)  # an answering run may have been queued on a live runner

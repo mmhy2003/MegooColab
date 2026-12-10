@@ -95,6 +95,7 @@ def register_a2a_tools(mcp: MCPServer) -> None:
             q, suggestions = await service.ask(
                 db, user, project_key=project_key, body=question, context=context or "", task_key=task_key,
                 agent_id=run.agent_id if run is not None else None, wait=wait, follow_up_to=follow_up_to,
+                source="agent" if run is not None else "ide",  # a connect-only agent's personal token: an IDE
             )
             project = await db.get(Project, q.target_project_id)
             out = {"question_id": str(q.id), "ref": service.ref_of(project, q), "status": str(q.status),
