@@ -39,9 +39,9 @@ LIST_LIMIT = 100
 async def targets(_user: AuthedUser, db: DbSession) -> list[Target]:
     """Every project can be asked (A2A-1) except an archived one, so their keys and names are listed for addressing."""
     rows = await db.execute(
-        select(Project.key, Project.name).where(Project.status != ProjectStatus.archived).order_by(Project.key)
+        select(Project.id, Project.key, Project.name).where(Project.status != ProjectStatus.archived).order_by(Project.key)
     )
-    return [Target(key=k, name=n) for k, n in rows]
+    return [Target(id=i, key=k, name=n) for i, k, n in rows]
 
 
 @router.get("/api/questions/targets/{key}/agents")

@@ -9,6 +9,7 @@ from app.auth.models import Role
 from app.kb import access as kb_access
 from app.memory import entities
 from app.memory.models import MemConclusion, ScopeKind
+from app.projects.models import Project
 from app.teams.models import TeamMember
 from tests.factories import login, make_project, make_team, make_user
 
@@ -68,6 +69,14 @@ async def test_viewer_cannot_ask_and_unknown_project_404(client_factory, db):
     r = await _ask(a, project_key="NOPE")
     assert r.status_code == 404 and r.json()["detail"] == "project_not_found"
     assert (await _ask(a, task_key="QBB-1")).status_code == 404  # not the asker's task
+
+
+async def test_targets_include_ids(client_factory, db):
+    """The "Depends on" card picks from the targets and saves ids, so every target carries its project's id."""
+    *_users, _a, _b, c = await _world(client_factory, db)
+    ids = {p.key: str(p.id) for p in (await db.execute(select(Project))).scalars()}
+    targets = (await c.get("/api/questions/targets")).json()
+    assert [(t["id"], t["key"]) for t in targets] == [(ids["QAA"], "QAA"), (ids["QBB"], "QBB")]
 
 
 async def test_open_question_cap_429(client_factory, db):

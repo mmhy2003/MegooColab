@@ -57,6 +57,7 @@ const MESSAGES: Record<string, string> = {
   move_to_required: "This column has tasks. Choose where to move them.",
   label_name_taken: "A label with that name already exists.",
   assignee_no_access: "That person isn't on any of this project's teams.",
+  invalid_dependency: "A project can't depend on itself or on a project that doesn't exist.",
   invalid_parent: "That parent isn't allowed for this kind of task.",
   active_sprint_exists: "Finish the active sprint before starting another.",
   sprints_disabled: "Sprints are turned off for this project.",

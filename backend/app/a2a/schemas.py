@@ -49,6 +49,7 @@ class Suggestion(BaseModel):
 
 
 class Target(BaseModel):
+    id: uuid.UUID
     key: str
     name: str
 

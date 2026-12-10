@@ -581,7 +581,7 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
     resendable = q.status in (QuestionStatus.needs_human, QuestionStatus.queued) and await may_resend(db, user, q)
     resent_by = await db.get(User, q.resent_by_user_id) if q.resent_by_user_id else None
     return QuestionOut(
-        id=q.id, ref=ref_of(project, q), target=Target(key=project.key, name=project.name), title=q.title,
+        id=q.id, ref=ref_of(project, q), target=Target(id=project.id, key=project.key, name=project.name), title=q.title,
         body=q.body, context=q.context, status=q.status, answer_md=q.answer_md,
         citations=[Citation(**c) for c in q.citations or []], answer_source=q.answer_source,
         answered_by=await _who(db, q.answered_by_user_id, q.answered_by_agent_id),

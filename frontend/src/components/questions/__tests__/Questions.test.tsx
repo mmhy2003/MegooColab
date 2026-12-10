@@ -29,7 +29,7 @@ const nobody = { user: null, agent: null };
 const Q: Question = {
   id: "q1",
   ref: "PAY-Q1",
-  target: { key: "PAY", name: "Payments" },
+  target: { id: "p1", key: "PAY", name: "Payments" },
   title: "How are webhooks signed?",
   body: "How are webhooks signed?",
   context: "",

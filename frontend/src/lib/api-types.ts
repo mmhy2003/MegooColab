@@ -8352,6 +8352,11 @@ export interface components {
         };
         /** Target */
         Target: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             /** Key */
             key: string;
             /** Name */

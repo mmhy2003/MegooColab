@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 
 import { ColumnEditor } from "@/components/project/ColumnEditor";
 import { DeleteProjectSection } from "@/components/project/DeleteProjectSection";
+import { DependsOnCard } from "@/components/project/DependsOnCard";
 import { LabelEditor } from "@/components/project/LabelEditor";
 import { RepoEditor } from "@/components/project/RepoEditor";
 import { StatusSection } from "@/components/project/StatusSection";
@@ -141,6 +142,7 @@ function ProjectSettings() {
         <div className="space-y-4">
           <StatusSection project={project.data} canChange={rights.canChangeStatus} />
           <General key={project.data.id} project={project.data} canEdit={rights.canManage} />
+          <DependsOnCard key={`depends-${project.data.id}`} project={project.data} canEdit={rights.canManage} />
           {me && <DeleteProjectSection project={project.data} user={me} />}
         </div>
       </TabPanel>
