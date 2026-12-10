@@ -99,7 +99,7 @@ async def test_tools_list_contains_expected_names(app, client, db, mcp_running):
     async with mcp_session(app, await _mint(client)) as s:
         names = {t.name for t in (await s.list_tools()).tools}
     assert names == {
-        "whoami", "list_projects", "list_tasks", "get_task", "create_task",
+        "whoami", "list_projects", "my_projects", "project_for_repo", "list_tasks", "get_task", "create_task",
         "update_task", "move_task", "comment_on_task", "delete_task",
         "list_sprints", "create_sprint", "update_sprint", "start_sprint", "complete_sprint", "delete_sprint",
         "set_task_sprint",

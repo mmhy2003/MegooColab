@@ -63,6 +63,28 @@ def test_repo_path_forms():
     assert providers.repo_path("/local/path") is None and providers.repo_path("not a url") is None
 
 
+def test_repo_identity_forms():
+    for remote in (
+        "https://GitHub.com/Acme/Pay.git",
+        "https://user:tok@github.com/acme/pay/",
+        "git@github.com:acme/pay.git",
+        "ssh://git@github.com:22/acme/pay",
+        "git+ssh://git@github.com/acme/pay.git",
+    ):
+        assert providers.repo_identity(remote) == "github.com/acme/pay", remote
+    assert providers.repo_identity("https://gitlab.acme.io/g/sub/r") == "gitlab.acme.io/g/sub/r"
+    for bad in ("not a url", "/local/path", "ftp://h.io/o/r", "https://h.io/r", ""):
+        assert providers.repo_identity(bad) is None, bad
+
+
+def test_strip_credentials():
+    assert providers.strip_credentials("https://user:tok@h.io:8443/o/r.git") == "https://h.io:8443/o/r.git"
+    assert providers.strip_credentials("https://tok@h.io/o/r") == "https://h.io/o/r"
+    assert providers.strip_credentials("git@h.io:o/r") == "h.io:o/r"
+    assert providers.strip_credentials("https://h.io/o/r.git") == "https://h.io/o/r.git"
+    assert providers.strip_credentials("/local/path") == "/local/path"
+
+
 async def test_github_status_mapping():
     conn = _conn("github", "https://github.com")
     ref = PrRef("github", "https://github.com", "acme/pay", 12)
