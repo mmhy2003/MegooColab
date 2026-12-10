@@ -13,14 +13,24 @@ from app.core.security import hash_token
 TOKEN_PREFIX = "mgc_"
 LAST_USED_EVERY = timedelta(minutes=1)
 
+# highest first: a token that somehow carries two levels gets the highest
+MCP_LEVELS = (TokenScope.mcp.value, TokenScope.mcp_knowledge.value, TokenScope.mcp_read.value)
+
 __all__ = [
+    "MCP_LEVELS",
     "TokenScope",
     "create_token",
     "hash_token",
     "resolve_bearer",
     "revoke_token",
     "revoke_user_tokens",
+    "token_level",
 ]
+
+
+def token_level(scopes) -> str | None:
+    """The MCP level a token's scopes give (`mcp`, `mcp_knowledge`, `mcp_read`), or None without one."""
+    return next((s for s in MCP_LEVELS if s in scopes), None)
 
 
 async def create_token(

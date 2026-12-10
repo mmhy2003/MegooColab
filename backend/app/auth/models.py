@@ -71,7 +71,9 @@ class OneTimeToken(IdMixin, Base):
 
 
 class TokenScope(StrEnum):
-    mcp = "mcp"
+    mcp = "mcp"  # Full: every MCP tool
+    mcp_knowledge = "mcp_knowledge"  # Knowledge: Read and ask plus kb_write
+    mcp_read = "mcp_read"  # Read and ask
     runner = "runner"
 
 
