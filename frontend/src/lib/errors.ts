@@ -79,6 +79,7 @@ const MESSAGES: Record<string, string> = {
   folder_not_empty: "That folder isn't empty.",
   title_taken: "A document with that title already exists in this folder.",
   kb_conflict: "Someone saved a newer version of this document.",
+  pin_limit: "This space already has 10 pinned documents. Unpin one first.",
   draft_not_found: "That draft is gone: it was saved or discarded.",
   agent_writing: "The agent is writing. Wait for it to finish, or stop it.",
   agent_not_available: "That agent can't write here. Pick another one.",

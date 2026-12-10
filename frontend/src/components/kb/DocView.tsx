@@ -9,11 +9,12 @@ import { DraftBanner } from "@/components/kb/drafts/DraftBanner";
 import { StartDraftDialog } from "@/components/kb/drafts/StartDraftDialog";
 import { KbMarkdown } from "@/components/kb/KbMarkdown";
 import { revisionAuthor } from "@/components/kb/RevisionHistory";
+import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/errors";
-import { kbKeys, kbPath, useKbSpaces, type KbDocument } from "@/lib/kb";
+import { kbKeys, kbPath, useKbSpaces, useKbTree, type KbDocument } from "@/lib/kb";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 
 /** A document: title, where it lives, who changed it last, the rendered body and what links to it. */
@@ -24,6 +25,21 @@ export function DocView({ doc, onEdit }: { doc: KbDocument; onEdit: () => void }
   const [moving, setMoving] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const tree = useKbTree(doc.space.id);
+  const pinnedHere = (tree.data?.documents ?? []).filter((d) => d.pinned).length;
+
+  async function togglePin() {
+    setError(null);
+    try {
+      const updated = await api<KbDocument>(`/api/kb/documents/${doc.id}/pin`, { method: "POST", json: { pinned: !doc.pinned } });
+      // a fetch of the document still in flight would put the old pin back
+      await client.cancelQueries({ queryKey: kbKeys.doc(doc.id) });
+      client.setQueryData(kbKeys.doc(doc.id), updated);
+      await client.invalidateQueries({ queryKey: kbKeys.tree(doc.space.id) });
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   async function remove() {
     if (!(await ask({ tone: "danger", title: `Delete "${doc.title}"?`, text: "The document and its history are deleted.", ok: "Delete" }))) return;
@@ -43,7 +59,10 @@ export function DocView({ doc, onEdit }: { doc: KbDocument; onEdit: () => void }
           <p className="font-mono text-xs text-muted-foreground">
             <span>{doc.space.name}</span> · <span>{kbPath(doc)}</span>
           </p>
-          <h1 className="text-lg font-bold text-cyan-ink glow-cyan">{doc.title}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-lg font-bold text-cyan-ink glow-cyan">{doc.title}</h1>
+            {doc.pinned && <Badge tone="cyan">Pinned</Badge>}
+          </div>
           <p className="text-xs text-muted-foreground">
             <span className="font-mono">rev {doc.latest_revision}</span> · updated by {revisionAuthor(doc.updated_by)} on{" "}
             {new Date(doc.updated_at).toLocaleString()}
@@ -58,6 +77,9 @@ export function DocView({ doc, onEdit }: { doc: KbDocument; onEdit: () => void }
                 <Button variant="ghost" onClick={() => setMoving((m) => !m)}>
                   Move
                 </Button>
+                <Button variant="ghost" aria-pressed={doc.pinned} onClick={togglePin}>
+                  {doc.pinned ? "Unpin" : "Pin"}
+                </Button>
               </>
             )}
             {doc.can_delete && (
@@ -66,6 +88,7 @@ export function DocView({ doc, onEdit }: { doc: KbDocument; onEdit: () => void }
               </Button>
             )}
           </div>
+          {doc.can_write && <p className="text-xs text-muted-foreground">{pinnedHere} of 10 pinned in this space</p>}
           {error && (
             <p role="alert" className="text-sm text-pink">
               {error}

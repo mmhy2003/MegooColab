@@ -11,7 +11,7 @@ import { DiffView } from "@/components/kb/DiffView";
 import { DocEditor } from "@/components/kb/DocEditor";
 import { DocView } from "@/components/kb/DocView";
 import { Markdown } from "@/components/ui/Markdown";
-import type { DiffOp, KbDocument } from "@/lib/kb";
+import { kbKeys, useKbDocument, type DiffOp, type KbDocument } from "@/lib/kb";
 import { answer } from "@/test/answer";
 
 const DOC: KbDocument = {
@@ -206,5 +206,61 @@ describe("DocView", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Move" })).not.toBeInTheDocument();
+  });
+
+  const tree = (pinned: number) => ({
+    folders: [],
+    documents: Array.from({ length: 5 }, (_, i) => ({
+      id: `t${i}`, folder_id: null, title: `Doc ${i}`, latest_revision: 1, updated_at: "2026-10-20T10:00:00Z", pinned: i < pinned,
+    })),
+  });
+
+  it("pins a document", async () => {
+    let pinned = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") pinned = true;
+      if (init?.method === "POST" || url === "/api/kb/documents/d1") return json({ ...DOC, pinned });
+      return json(url === "/api/kb/spaces/s1/tree" ? tree(pinned ? 1 : 0) : []);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function Live() {
+      const doc = useKbDocument("d1").data ?? DOC;
+      return <DocView doc={doc} onEdit={vi.fn()} />;
+    }
+    client.setQueryData(kbKeys.doc("d1"), DOC);
+    render(<QueryClientProvider client={client}><Live /></QueryClientProvider>);
+    expect(screen.queryByText("Pinned")).not.toBeInTheDocument();
+    const pin = screen.getByRole("button", { name: "Pin" });
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(pin);
+    expect(await screen.findByText("Pinned")).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find(([, i]) => i?.method === "POST")!;
+    expect(post[0]).toBe("/api/kb/documents/d1/pin");
+    expect(JSON.parse(post[1]!.body as string)).toEqual({ pinned: true });
+    expect(screen.getByRole("button", { name: "Unpin" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows how many are pinned in the space", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url === "/api/kb/spaces/s1/tree" ? tree(3) : [])));
+    wrap(<DocView doc={DOC} onEdit={vi.fn()} />);
+    expect(await screen.findByText("3 of 10 pinned in this space")).toBeInTheDocument();
+  });
+
+  it("hides the toggle without write access", () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(url === "/api/kb/spaces/s1/tree" ? tree(1) : [])));
+    wrap(<DocView doc={{ ...DOC, can_write: false, pinned: true }} onEdit={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: /Pin|Unpin/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/pinned in this space/)).not.toBeInTheDocument();
+    expect(screen.getByText("Pinned")).toBeInTheDocument();
+  });
+
+  it("shows the pin limit error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      init?.method === "POST" ? json({ detail: "pin_limit" }, 409) : json(url === "/api/kb/spaces/s1/tree" ? tree(5) : []),
+    ));
+    wrap(<DocView doc={DOC} onEdit={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This space already has 10 pinned documents. Unpin one first.");
   });
 });
