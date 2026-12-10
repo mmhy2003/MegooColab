@@ -1,5 +1,7 @@
 """Token levels (MC-344): what a personal MCP token may call. Full (`mcp`) and run tokens call everything; a
-Read and ask or a Knowledge token only its allow-list. Checked in every tool before its body runs (the gate)."""
+Read and ask or a Knowledge token only its allow-list. Checked in every tool before its body runs (the gate),
+and tools outside the level are hidden from tools/list (a provisional SDK middleware: if it stops working the
+tools show again but stay refused)."""
 
 import functools
 from typing import Any
@@ -50,3 +52,18 @@ def install_gate(mcp) -> None:
         return wrap
 
     mcp.tool = tool
+
+
+async def hide_tools(ctx, call_next):
+    """Server middleware: drop the tools outside the caller's level from tools/list; every other method passes.
+
+    Uses the MCP SDK 2.3 middleware, which its docs call provisional. If an upgrade breaks it, the tools show again
+    but stay refused by the gate, and `test_tools_list_by_level` fails. SDK 2.3 hands back the wire form (a dict);
+    the model branch is a fallback for a typed result."""
+    result = await call_next(ctx)
+    level = current_level.get()
+    if ctx.method != "tools/list" or level not in _ALLOWED or result is None:
+        return result
+    if isinstance(result, dict):
+        return {**result, "tools": [t for t in result.get("tools", []) if allowed(level, t["name"])]}
+    return result.model_copy(update={"tools": [t for t in result.tools if allowed(level, t.name)]})

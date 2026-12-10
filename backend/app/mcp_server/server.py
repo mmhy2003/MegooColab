@@ -146,7 +146,7 @@ async def _task_summaries(db: AsyncSession, project: Project, tasks: list[Task])
 
 def build_mcp() -> tuple[MCPServer, ASGIApp]:
     """A fresh server and its auth-wrapped endpoint (a session manager can only run once)."""
-    mcp = MCPServer("MegooColab", instructions=INSTRUCTIONS)
+    mcp = MCPServer("MegooColab", instructions=INSTRUCTIONS, middleware=[levels.hide_tools])
     levels.install_gate(mcp)  # before the first tool: every tool below and in register_* checks the level
 
     @mcp.tool()

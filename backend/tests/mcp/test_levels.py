@@ -1,5 +1,5 @@
 """The MCP endpoint takes a token of every level and stamps its last use on every call, and each level may call
-only its own tools (MC-344)."""
+and list only its own tools (MC-344)."""
 
 import uuid
 from datetime import timedelta
@@ -9,8 +9,10 @@ from sqlalchemy import update
 from app.auth.models import PersonalAccessToken
 from app.core.db import SessionLocal
 from app.mcp_server.levels import READ_AND_ASK
-from tests.factories import make_user
+from app.mcp_server.server import INSTRUCTIONS
+from tests.factories import login, make_user
 from tests.mcp.test_kb_tools import _spaces
+from tests.mcp.test_mcp import _mint, initialized_session, mcp_session
 from tests.mcp.test_workflow_tools import _run_token, _tool
 from tests.runner.test_protocol_v2 import MCP_HEADERS
 from tests.runner.test_runner_ws import _login
@@ -160,3 +162,31 @@ async def test_gate_keeps_input_schemas(db, tc_factory):
     assert kb["required"] == ["query"] and "space_id" in kb["properties"]
     ask = tools["ask_project"]["inputSchema"]["properties"]
     assert {"project_key", "question", "wait", "follow_up_to"} <= set(ask)
+
+
+# --- hiding: tools/list shows only what the level may call ---
+
+
+async def test_tools_list_by_level(app, client, db, mcp_running):
+    await login(client, await make_user(db))
+    for scopes, expected in (
+        (["mcp_read"], READ_AND_ASK),
+        (["mcp_knowledge"], READ_AND_ASK | {"kb_write"}),
+        (["mcp"], READ_AND_ASK | {"kb_write"} | FULL_ONLY),
+    ):
+        async with mcp_session(app, await _mint(client, scopes)) as s:
+            names = {t.name for t in (await s.list_tools()).tools}
+        assert names == expected, scopes
+    assert len(READ_AND_ASK | {"kb_write"} | FULL_ONLY) == 54
+
+
+async def test_run_token_sees_every_tool(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, run = await _started(db, tc)
+    assert set(_tools(tc, await _run_token(run))) == READ_AND_ASK | {"kb_write"} | FULL_ONLY
+
+
+async def test_other_methods_untouched(app, client, db, mcp_running):
+    await login(client, await make_user(db))
+    async with initialized_session(app, await _mint(client, ("mcp_read",))) as (_, result):
+        assert result.instructions == INSTRUCTIONS
