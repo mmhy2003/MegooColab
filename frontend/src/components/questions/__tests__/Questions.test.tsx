@@ -58,6 +58,7 @@ const Q: Question = {
   can_assign: false,
   resends_left: 3,
   resent_by: null,
+  source: "web",
 };
 const AGENT = { user: { id: "u2", name: "Bob" }, agent: { id: "a1", name: "Bob's Claude" } };
 
@@ -248,6 +249,14 @@ describe("AskQuestion: who answers", () => {
 });
 
 describe("QuestionView", () => {
+  it("marks a question asked from an IDE", () => {
+    wrap(<QuestionView question={{ ...Q, source: "ide" }} />);
+    expect(screen.getByText("asked by Ann", { exact: false }).nextSibling).toHaveTextContent("from their IDE");
+    cleanup();
+    wrap(<QuestionView question={{ ...Q, source: "web" }} />);
+    expect(screen.queryByText("from their IDE")).toBeNull();
+  });
+
   it("shows who the asker wanted to answer", () => {
     wrap(<QuestionView question={{ ...Q, preference: { program: "claude_code", agent: null, if_busy: "wait" } }} />);
     expect(screen.getByText("For: Claude Code agents · waits if busy")).toBeInTheDocument();

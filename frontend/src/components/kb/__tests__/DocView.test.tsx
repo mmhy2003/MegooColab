@@ -27,6 +27,7 @@ const DOC: KbDocument = {
   updated_by: { user: { id: "u1", name: "Ann" }, agent: { id: "a1", name: "Builder" } },
   can_write: true,
   can_delete: true,
+  pinned: false,
 };
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });

@@ -20,7 +20,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ScrollX } from "@/components/ui/ScrollX";
 import { usePageTitle } from "@/lib/title";
 
-const SCOPE_LABEL: Record<TokenScope, string> = { mcp: "MCP", runner: "Runner" };
+const SCOPE_LABEL: Record<TokenScope, string> = { mcp: "MCP", mcp_read: "Read and ask", mcp_knowledge: "Knowledge", runner: "Runner" };
 const EXPIRY = [
   { value: "", label: "Never" },
   { value: "30", label: "30 days" },

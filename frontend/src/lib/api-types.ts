@@ -2566,6 +2566,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/kb/documents/{doc_id}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pin Document */
+        post: operations["pin_document_api_kb_documents__doc_id__pin_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/kb/documents/{doc_id}/revisions": {
         parameters: {
             query?: never;
@@ -6385,6 +6402,8 @@ export interface components {
             can_write: boolean;
             /** Can Delete */
             can_delete: boolean;
+            /** Pinned */
+            pinned: boolean;
         };
         /** KbFiled */
         KbFiled: {
@@ -6410,7 +6429,7 @@ export interface components {
          * Kind
          * @enum {string}
          */
-        Kind: "needs_you" | "assigned" | "mentioned" | "agent_offline" | "question_waiting" | "agent_replied" | "task_done" | "team_task_done";
+        Kind: "needs_you" | "assigned" | "mentioned" | "agent_offline" | "question_waiting" | "agent_replied" | "task_done" | "team_task_done" | "question_answered";
         /**
          * KnownBugOut
          * @description MC-100: the open bug task of a known failing test.
@@ -7226,6 +7245,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Depends On
+             * @default []
+             */
+            depends_on: components["schemas"]["ProjectRef"][];
         };
         /** ProjectPatch */
         ProjectPatch: {
@@ -7253,6 +7277,8 @@ export interface components {
             auto_start_limit?: number | null;
             /** Team Ids */
             team_ids?: string[] | null;
+            /** Depends On Ids */
+            depends_on_ids?: string[] | null;
         };
         /** ProjectRef */
         ProjectRef: {
@@ -7488,6 +7514,11 @@ export interface components {
             from_task: components["schemas"]["TaskRef"] | null;
             follow_up_of?: components["schemas"]["app__a2a__schemas__FollowUpRef"] | null;
             asked_by: components["schemas"]["Who"];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "agent" | "web" | "ide";
             preference: components["schemas"]["Preference"] | null;
             /** Kb Document Id */
             kb_document_id: string | null;
@@ -8770,7 +8801,7 @@ export interface components {
          * TokenScope
          * @enum {string}
          */
-        TokenScope: "mcp" | "runner";
+        TokenScope: "mcp" | "mcp_knowledge" | "mcp_read" | "runner";
         /** TokenSelfOut */
         TokenSelfOut: {
             /** Scopes */
@@ -8974,6 +9005,8 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            /** Pinned */
+            pinned: boolean;
         };
         /** TreeOut */
         TreeOut: {
@@ -15130,6 +15163,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["KbMoveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KbDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_document_api_kb_documents__doc_id__pin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doc_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinIn"];
             };
         };
         responses: {

@@ -35,6 +35,7 @@ export function QuestionView({ question: q }: { question: Question }) {
             </span>
           )}
           {q.asked_by.user && <span>· asked by {q.asked_by.user.name}{q.asked_by.agent ? ` via ${q.asked_by.agent.name}` : ""}</span>}
+          {q.source === "ide" && <Badge>from their IDE</Badge>}
           {preferenceLine(q.preference) && (
             <span className="rounded border border-line px-1.5 py-0.5">{preferenceLine(q.preference)}</span>
           )}

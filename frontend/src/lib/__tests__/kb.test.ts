@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { folderChain, kbSiblings } from "@/lib/kb";
 
-const doc = (id: string, title: string, folder_id: string | null) => ({ id, title, folder_id, latest_revision: 1, updated_at: "2026-10-20T10:00:00Z" });
+const doc = (id: string, title: string, folder_id: string | null) => ({ id, title, folder_id, latest_revision: 1, updated_at: "2026-10-20T10:00:00Z", pinned: false });
 const DOCS = [
   doc("b", "Beta", "f1"),
   doc("a", "Alpha", "f1"),
