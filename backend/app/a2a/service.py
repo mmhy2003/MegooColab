@@ -655,6 +655,14 @@ async def on_answered(db: AsyncSession, q: Question) -> None:
     await audit.record(db, "a2a.question.answered", actor_id=q.answered_by_user_id, target_type="question",
                        target_id=q.id, data={"source": q.answer_source})
     await worktrees.released(db, question_ids=[q.id])
+    if q.source in ("ide", "web") and q.asked_by_user_id is not None:
+        self_answer = q.answered_by_agent_id is None and q.answered_by_user_id == q.asked_by_user_id
+        if not self_answer:
+            # question_id only: the asker is often not a member of the target project
+            project = await db.get(Project, q.target_project_id)
+            await notifications.notify(db, [q.asked_by_user_id], Kind.question_answered,
+                                       title=f"{ref_of(project, q)} was answered", body=q.title,
+                                       link=f"/questions/{q.id}", question_id=q.id)
     await notify(db, q)
 
 
