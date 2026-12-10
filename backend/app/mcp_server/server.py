@@ -25,6 +25,7 @@ from starlette.types import ASGIApp
 from app.agents.models import Agent
 from app.core.config import get_settings
 from app.images import delivery as image_delivery
+from app.mcp_server import levels
 from app.mcp_server.a2a_tools import register_a2a_tools
 from app.mcp_server.attachment_tools import readable_task, register_attachment_tools
 from app.mcp_server.auth import (
@@ -146,6 +147,7 @@ async def _task_summaries(db: AsyncSession, project: Project, tasks: list[Task])
 def build_mcp() -> tuple[MCPServer, ASGIApp]:
     """A fresh server and its auth-wrapped endpoint (a session manager can only run once)."""
     mcp = MCPServer("MegooColab", instructions=INSTRUCTIONS)
+    levels.install_gate(mcp)  # before the first tool: every tool below and in register_* checks the level
 
     @mcp.tool()
     async def whoami() -> dict[str, Any]:
