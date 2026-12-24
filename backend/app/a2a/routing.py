@@ -34,7 +34,9 @@ MAX_ATTEMPTS = 3
 RESEND_LIMIT = 3  # re-sends per question, "Try again" and "Ask a specific agent" together
 SYSTEM_RETRY_CAP = 5  # system retries in a round before the question goes to a person
 # a failed run's reasons that are the runner's or the connection's, not the agent's
-SYSTEM_FAILURES = frozenset({"runner_disconnected", "busy", "shutting_down"})
+# the runner refused the run before the agent got its prompt (MC-367 reverses MC-322 here: not the agent's try)
+PRE_START_FAILURES = frozenset({"git_state_unreadable", "files_failed", "adapter_start_failed", "worktree_failed"})
+SYSTEM_FAILURES = frozenset({"runner_disconnected", "busy", "shutting_down"}) | PRE_START_FAILURES
 ROUTE_SECONDS = 60
 # an answering run still queued this long on an agent that is not available is given up (another agent tries)
 STALE_QUEUED_SECONDS = 300
