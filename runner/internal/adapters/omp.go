@@ -3,6 +3,7 @@ package adapters
 import (
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // OmpMinVersion is the oldest OMP that can run agents: the oldest checked with the runner's overlay (OmpOverlay),
@@ -34,6 +35,25 @@ func OmpProblem(goos string, getenv func(string) string, lookPath func(string) (
 		return "OMP " + OmpMinVersion + " or newer is needed"
 	}
 	return ""
+}
+
+// OmpVersionOf is the version in `omp --version` output: its first x.y.z, else the output trimmed to at most 40
+// characters.
+func OmpVersionOf(out string) string {
+	if v := semver.FindString(out); v != "" {
+		return v
+	}
+	v := strings.TrimSpace(out)
+	if len(v) > 40 {
+		v = v[:40]
+	}
+	return v
+}
+
+// OmpReadOnlyProblem is the problem of OMP agents whose OMP version (OmpVersionOf) was seen asking for MegooColab's
+// tools through its tool commands in a read-only run, where the policy denies them.
+func OmpReadOnlyProblem(version string) string {
+	return "OMP " + version + " can't call MegooColab tools in read-only runs"
 }
 
 // atLeast reports whether the first x.y.z in out is min or newer.

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -85,6 +86,12 @@ type Manager struct {
 	efforts  efforts           // each program's models' effort levels, learned on its first run
 	starts   *starts           // each program's starting model, kept in the cache
 	versions map[string]string // `--version` output by program path, size and time: run once per file
+
+	// roReport: the last welcome asked for agent_status.read_only_tools. ompBlocked is the `omp --version` output
+	// of an OMP seen asking for MegooColab's tools through an indirect path in a read-only run ("" for none).
+	roReport   bool
+	ompBlocked string
+
 	closed   bool
 	gen      int           // connection generation; bumped by StopAll
 	ended    int           // highest connection number known to be lost
@@ -206,7 +213,39 @@ func (r *run) denied() string {
 }
 
 // onIndirectDenied: the policy denied agent a call of MegooColab's tools through an indirect path in a run of kind.
-func (m *Manager) onIndirectDenied(agent protocol.WelcomeAgent, kind policy.Kind) {}
+// An OMP that does that in a read-only run can't answer there: its version is marked until it changes.
+func (m *Manager) onIndirectDenied(agent protocol.WelcomeAgent, kind policy.Kind) {
+	if agent.Program != adapters.Omp || kind != policy.ReadOnly {
+		return
+	}
+	out, ok := m.ompVersionOut()
+	if !ok {
+		return
+	}
+	m.mu.Lock()
+	changed := m.ompBlocked != out
+	m.ompBlocked = out
+	m.mu.Unlock()
+	if changed {
+		go m.reportAvailability()
+	}
+}
+
+// ompVersionOut is the `--version` output of the omp the runner starts, and whether it could be read.
+func (m *Manager) ompVersionOut() (string, bool) {
+	spec, err := adapters.For(adapters.Omp)
+	if err != nil {
+		return "", false
+	}
+	path := spec.Command
+	if !filepath.IsAbs(path) {
+		if path, err = m.LookPath(path); err != nil {
+			return "", false
+		}
+	}
+	out, err := m.version(path)
+	return out, err == nil
+}
 
 // emit sends one metadata update with the next seq. The acpclient calls it in order.
 func (r *run) emit(kind string, data map[string]any) {
@@ -394,28 +433,40 @@ func (m *Manager) HandleWelcome(w protocol.Welcome) {
 		m.agents[a.AgentID] = a
 		m.order = append(m.order, a.AgentID)
 	}
+	m.roReport = w.ReadOnlyToolsReport
 	m.mu.Unlock()
+	m.reportAvailability()
+}
 
-	for _, a := range m.probe() {
+// reportAvailability sends an agent_status for every agent whose availability differs from what the runner last
+// told the server.
+func (m *Manager) reportAvailability() {
+	for _, a := range m.probe(true) {
 		key := availabilityKey(a)
 		m.mu.Lock()
 		same := m.reported[a.AgentID] == key
 		m.reported[a.AgentID] = key
 		m.mu.Unlock()
 		if !same {
-			_ = m.send(protocol.NewAgentStatus(a.AgentID, a.Available, a.Problems))
+			st := protocol.NewAgentStatus(a.AgentID, a.Available, a.Problems)
+			st.ReadOnlyTools = a.ReadOnlyTools
+			_ = m.send(st)
 		}
 	}
 }
 
 func availabilityKey(a protocol.AgentAvailability) string {
-	return fmt.Sprintf("%t|%s", a.Available, strings.Join(a.Problems, "\n"))
+	ro := ""
+	if a.ReadOnlyTools != nil {
+		ro = fmt.Sprint(*a.ReadOnlyTools)
+	}
+	return fmt.Sprintf("%t|%s|%s", a.Available, ro, strings.Join(a.Problems, "\n"))
 }
 
 // Probe reports every known agent's availability and records it as what the
 // server has been told (it fills hello).
 func (m *Manager) Probe() []protocol.AgentAvailability {
-	out := m.probe()
+	out := m.probe(false)
 	m.mu.Lock()
 	for _, a := range out {
 		m.reported[a.AgentID] = availabilityKey(a)
@@ -424,7 +475,10 @@ func (m *Manager) Probe() []protocol.AgentAvailability {
 	return out
 }
 
-func (m *Manager) probe() []protocol.AgentAvailability {
+// probe checks every agent. With mark (an agent_status, not a hello) and a welcome that asked, OMP agents of a
+// marked OMP version get its problem and ReadOnlyTools false; they stay available, the server skips them for
+// questions only. A mark whose omp now says another version is cleared.
+func (m *Manager) probe(mark bool) []protocol.AgentAvailability {
 	// what each program needs on the machine, checked once per probe: Node for the npx adapters, omp itself for OMP
 	needs := map[string][]string{}
 	program := func(p string) []string {
@@ -451,7 +505,23 @@ func (m *Manager) probe() []protocol.AgentAvailability {
 	for _, id := range m.order {
 		agents = append(agents, m.agents[id])
 	}
+	blocked := ""
+	if mark && m.roReport {
+		blocked = m.ompBlocked
+	}
 	m.mu.Unlock()
+	ompMark := "" // the problem of marked OMP agents, checked once per probe
+	if blocked != "" && slices.ContainsFunc(agents, func(a protocol.WelcomeAgent) bool { return a.Program == adapters.Omp }) {
+		if out, ok := m.ompVersionOut(); ok && out == blocked {
+			ompMark = adapters.OmpReadOnlyProblem(adapters.OmpVersionOf(out))
+		} else {
+			m.mu.Lock()
+			if m.ompBlocked == blocked {
+				m.ompBlocked = ""
+			}
+			m.mu.Unlock()
+		}
+	}
 
 	out := make([]protocol.AgentAvailability, 0, len(agents))
 	for _, a := range agents {
@@ -463,7 +533,14 @@ func (m *Manager) probe() []protocol.AgentAvailability {
 				problems = append(problems, b.LocalPath+" is not a git repository")
 			}
 		}
-		out = append(out, protocol.AgentAvailability{AgentID: a.AgentID, Available: len(problems) == 0, Problems: problems})
+		av := protocol.AgentAvailability{AgentID: a.AgentID, Available: len(problems) == 0}
+		if a.Program == adapters.Omp && ompMark != "" {
+			problems = append(problems, ompMark)
+			no := false
+			av.ReadOnlyTools = &no
+		}
+		av.Problems = problems
+		out = append(out, av)
 	}
 	return out
 }

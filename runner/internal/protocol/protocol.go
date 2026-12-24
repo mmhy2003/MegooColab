@@ -39,6 +39,9 @@ type AgentAvailability struct {
 	AgentID   string   `json:"agent_id"`
 	Available bool     `json:"available"`
 	Problems  []string `json:"problems"`
+	// ReadOnlyTools false: the agent can't call MegooColab's tools in read-only runs. Only in an agent_status to a
+	// server whose welcome asked (read_only_tools_report); NewHello leaves it out, a hello agent can't carry it.
+	ReadOnlyTools *bool `json:"read_only_tools,omitempty"`
 }
 
 // Hello is sent first after connecting.
@@ -118,6 +121,8 @@ type AgentStatus struct {
 	AgentID   string   `json:"agent_id"`
 	Available bool     `json:"available"`
 	Problems  []string `json:"problems"`
+	// ReadOnlyTools false: the agent can't call MegooColab's tools in read-only runs; left out otherwise.
+	ReadOnlyTools *bool `json:"read_only_tools,omitempty"`
 }
 
 // RunUpdate carries one metadata-only progress event.
@@ -183,6 +188,8 @@ type Welcome struct {
 	Agents []WelcomeAgent `json:"agents"`
 	// GraceSeconds is how long the runner may hold its runs after a drop; 0 stops them at once.
 	GraceSeconds int `json:"grace_seconds,omitempty"`
+	// ReadOnlyToolsReport: the server takes agent_status.read_only_tools.
+	ReadOnlyToolsReport bool `json:"read_only_tools_report,omitempty"`
 }
 
 // RunsHeldLimit is the most runs one runs_held lists.
@@ -367,6 +374,7 @@ func NewHello(version, os, arch string, agents []AgentAvailability) Hello {
 		if a.Problems == nil {
 			a.Problems = []string{}
 		}
+		a.ReadOnlyTools = nil
 		out[i] = a
 	}
 	return Hello{Type: TypeHello, RunnerVersion: version, OS: os, Arch: arch, Agents: out, Capabilities: []string{CapabilityWorkflow, CapabilityBranch, CapabilityModel, CapabilitySteer, CapabilityTools, CapabilityOmp, CapabilityImages, CapabilityDrafts, CapabilitySecrets, CapabilityCrons, CapabilityStageModel, CapabilityResume, CapabilityWorktrees}}

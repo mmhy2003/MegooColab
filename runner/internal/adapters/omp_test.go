@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -117,5 +118,23 @@ func TestOmpProblemSkippedWithOverride(t *testing.T) {
 	look := func(string) (string, error) { t.Fatal("lookPath called"); return "", nil }
 	if got := OmpProblem("linux", env, look, version("")); got != "" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestOmpVersionOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"omp v19.8.9 (bun)\n":   "19.8.9",
+		"  weird \n":            "weird",
+		strings.Repeat("x", 50): strings.Repeat("x", 40),
+	} {
+		if got := OmpVersionOf(in); got != want {
+			t.Errorf("OmpVersionOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestOmpReadOnlyProblem(t *testing.T) {
+	if got := OmpReadOnlyProblem("19.8.9"); got != "OMP 19.8.9 can't call MegooColab tools in read-only runs" {
+		t.Fatalf("OmpReadOnlyProblem = %q", got)
 	}
 }

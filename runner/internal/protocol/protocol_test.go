@@ -281,3 +281,44 @@ func TestWelcomeCarriesGraceSeconds(t *testing.T) {
 		t.Fatalf("grace_seconds = %d, want 60", w.GraceSeconds)
 	}
 }
+
+func TestWelcomeDecodesReadOnlyToolsReport(t *testing.T) {
+	var w Welcome
+	if err := json.Unmarshal([]byte(`{"type":"welcome","user_id":"u","agents":[],"read_only_tools_report":true}`), &w); err != nil {
+		t.Fatal(err)
+	}
+	if !w.ReadOnlyToolsReport {
+		t.Fatal("read_only_tools_report not decoded")
+	}
+}
+
+func TestAgentStatusReadOnlyToolsOnlyWhenSet(t *testing.T) {
+	b, err := json.Marshal(NewAgentStatus("a", true, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "read_only_tools") {
+		t.Fatalf("agent_status without a mark = %s", b)
+	}
+	s := NewAgentStatus("a", true, []string{"p"})
+	no := false
+	s.ReadOnlyTools = &no
+	if b, err = json.Marshal(s); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"read_only_tools":false`) {
+		t.Fatalf("agent_status with the mark = %s", b)
+	}
+}
+
+func TestHelloNeverCarriesReadOnlyTools(t *testing.T) {
+	no := false
+	h := NewHello("1", "linux", "amd64", []AgentAvailability{{AgentID: "a", Available: true, ReadOnlyTools: &no}})
+	b, err := json.Marshal(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "read_only_tools") {
+		t.Fatalf("hello = %s", b)
+	}
+}
