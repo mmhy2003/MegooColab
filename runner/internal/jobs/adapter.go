@@ -22,6 +22,9 @@ type adapterProc struct {
 // startAdapter launches the adapter in dir. Runs and `doctor --acp` both use it,
 // so a capability check starts the adapter exactly as a run does.
 func startAdapter(spec adapters.Spec, dir string, stderr io.Writer) (*adapterProc, error) {
+	if err := spec.WriteFiles(); err != nil {
+		return nil, fmt.Errorf("cannot write the adapter's files: %w", err)
+	}
 	cmd := exec.Command(spec.Command, spec.Args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), spec.Env...)

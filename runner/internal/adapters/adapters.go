@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -25,13 +26,48 @@ type Spec struct {
 	Command string
 	Args    []string
 	Env     []string
+	Files   []File // written before every start
+}
+
+// File is a file the adapter reads, written by the runner before the adapter starts.
+type File struct{ Path, Content string }
+
+// WriteFiles writes the spec's files, creating their directories. A file that already holds its content is left
+// alone: runs start in parallel, and writing it again would empty it for a moment while another adapter reads it.
+func (s Spec) WriteFiles() error {
+	for _, f := range s.Files {
+		if b, err := os.ReadFile(f.Path); err == nil && string(b) == f.Content {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(f.Path, []byte(f.Content), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OmpOverlay is the runner's config overlay for OMP (omp acp --config). It overrides the person's own and the
+// repository's config: every enabled tool, MegooColab's MCP tools included, is a direct tool instead of a command
+// in bash or eval (tools.commands), and MCP tools are not grouped under one namespace (mcp.namespaceThreshold).
+const OmpOverlay = "tools:\n  commands: false\nmcp:\n  namespaceThreshold: 0\n"
+
+// OmpOverlayPath is where the overlay is written under the runner's cache root.
+func OmpOverlayPath(cacheRoot string) string {
+	return filepath.Join(cacheRoot, "omp", "overlay.yml")
 }
 
 // For returns the launch spec for a program. The environment variable
 // MEGOO_ADAPTER_<PROGRAM> (a full command line) replaces the command; tests
 // and the end-to-end run use it to start a fake agent.
 func For(program string) (Spec, error) {
-	return forOS(runtime.GOOS, program, os.Getenv, exec.LookPath)
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return Spec{}, fmt.Errorf("adapters: cannot find the cache directory: %w", err)
+	}
+	return forOS(runtime.GOOS, program, os.Getenv, exec.LookPath, filepath.Join(dir, "megoocolab"))
 }
 
 // claudeEnv keeps Claude Code's commands in the foreground. A run ends with the agent's turn, and a command left
@@ -41,7 +77,7 @@ func For(program string) (Spec, error) {
 // The adapter passes its own environment on to Claude Code.
 var claudeEnv = []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_DEFAULT_TIMEOUT_MS=1800000", "BASH_MAX_TIMEOUT_MS=10800000"}
 
-func forOS(goos, program string, getenv func(string) string, lookPath func(string) (string, error)) (Spec, error) {
+func forOS(goos, program string, getenv func(string) string, lookPath func(string) (string, error), cacheRoot string) (Spec, error) {
 	var pkg string
 	var env []string
 	switch program {
@@ -70,7 +106,14 @@ func forOS(goos, program string, getenv func(string) string, lookPath func(strin
 		// edited files are written through the runner's fs/write_text_file, so the runner's policy decides them all.
 		// always-ask is no good: it asks for writes and MCP calls by ACP elicitation, which the runner does not
 		// offer, so OMP denies every file write and MCP call (checked with omp 18.15.0).
-		return Spec{Program: program, Command: "omp", Args: []string{"acp", "--approval-mode", "write"}}, nil
+		overlay, err := filepath.Abs(OmpOverlayPath(cacheRoot))
+		if err != nil {
+			return Spec{}, fmt.Errorf("adapters: %w", err)
+		}
+		return Spec{
+			Program: program, Command: "omp", Args: []string{"acp", "--approval-mode", "write", "--config", overlay},
+			Files: []File{{Path: overlay, Content: OmpOverlay}},
+		}, nil
 	}
 	npx := "npx"
 	if goos == "windows" {

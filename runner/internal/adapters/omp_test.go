@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"errors"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -15,13 +16,22 @@ func version(out string) func(string) (string, error) {
 }
 
 func TestForOmpStartsAcpAskingForCommands(t *testing.T) {
+	cache := t.TempDir()
+	overlay := filepath.Join(cache, "omp", "overlay.yml")
+	if !filepath.IsAbs(overlay) {
+		t.Fatalf("overlay path %q is not absolute", overlay)
+	}
 	for _, goos := range []string{"windows", "linux", "darwin"} {
-		s, err := forOS(goos, Omp, noEnv, okLook)
+		s, err := forOS(goos, Omp, noEnv, okLook, cache)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.Program != Omp || s.Command != "omp" || !reflect.DeepEqual(s.Args, []string{"acp", "--approval-mode", "write"}) {
+		if s.Program != Omp || s.Command != "omp" ||
+			!reflect.DeepEqual(s.Args, []string{"acp", "--approval-mode", "write", "--config", overlay}) {
 			t.Fatalf("%s: spec = %+v", goos, s)
+		}
+		if !reflect.DeepEqual(s.Files, []File{{Path: overlay, Content: OmpOverlay}}) {
+			t.Fatalf("%s: files = %+v", goos, s.Files)
 		}
 	}
 }
@@ -33,12 +43,18 @@ func TestForOmpOverride(t *testing.T) {
 		}
 		return ""
 	}
-	s, err := forOS("windows", Omp, env, okLook)
+	s, err := forOS("windows", Omp, env, okLook, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Command != `C:\fake agent.exe` || !reflect.DeepEqual(s.Args, []string{"--x"}) {
+	if s.Command != `C:\fake agent.exe` || !reflect.DeepEqual(s.Args, []string{"--x"}) || len(s.Files) != 0 {
 		t.Fatalf("spec = %+v", s)
+	}
+}
+
+func TestOmpOverlayContent(t *testing.T) {
+	if OmpOverlay != "tools:\n  commands: false\nmcp:\n  namespaceThreshold: 0\n" {
+		t.Fatalf("overlay = %q", OmpOverlay)
 	}
 }
 
