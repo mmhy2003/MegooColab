@@ -1,5 +1,6 @@
 // Command fakeagent is a scripted ACP agent for tests. The scenario comes from
-// $FAKEAGENT_SCENARIO (JSON array of steps, run on session/prompt) and a JSON
+// $FAKEAGENT_SCENARIO, or the variable named by --scenario-var (JSON array of
+// steps, run on session/prompt), and a JSON
 // report of what the agent observed is written to $FAKEAGENT_REPORT on exit
 // (or, with $FAKEAGENT_REPORT_DIR, to a file of its own in that directory).
 package main
@@ -366,6 +367,12 @@ func (a *fakeAgent) run(ctx context.Context, sid acp.SessionId, st Step) error {
 		res.Outcome = out
 	case st.Exec != nil:
 		out, err := a.permissioned(ctx, sid, acp.ToolKindExecute, st.Exec.Command, nil, map[string]any{"command": st.Exec.Command})
+		if err != nil {
+			return err
+		}
+		res.Outcome = out
+	case st.Eval != nil:
+		out, err := a.permissioned(ctx, sid, acp.ToolKindExecute, "eval", nil, map[string]any{"code": st.Eval.Code})
 		if err != nil {
 			return err
 		}
@@ -764,8 +771,35 @@ func (a *fakeAgent) configOptions() []acp.SessionConfigOption {
 	return out
 }
 
+// args reads the command line: --version, and --scenario-var NAME (the
+// variable holding the scenario, so programs sharing this binary each have one).
+func args(argv []string) (version bool, scenarioVar string) {
+	for i := 0; i < len(argv); i++ {
+		switch argv[i] {
+		case "--version":
+			version = true
+		case "--scenario-var":
+			if i+1 < len(argv) {
+				i++
+				scenarioVar = argv[i]
+			}
+		}
+	}
+	return version, scenarioVar
+}
+
 func main() {
-	steps, err := loadScenario()
+	version, scenarioVar := args(os.Args[1:])
+	// --version answers before anything else and writes no report, like `omp --version`
+	if version {
+		v := os.Getenv("FAKEAGENT_VERSION")
+		if v == "" {
+			v = "0.0.0"
+		}
+		fmt.Println("fakeagent", v)
+		return
+	}
+	steps, err := loadScenario(scenarioVar)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fakeagent:", err)
 		os.Exit(2)

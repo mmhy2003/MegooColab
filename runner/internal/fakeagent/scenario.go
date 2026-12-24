@@ -16,6 +16,7 @@ type Step struct {
 	Write       *FileStep   `json:"write,omitempty"`
 	Read        *FileStep   `json:"read,omitempty"`
 	Exec        *ExecStep   `json:"exec,omitempty"`
+	Eval        *EvalStep   `json:"eval,omitempty"`
 	DirectWrite *FileStep   `json:"direct_write,omitempty"`
 	SleepMS     *int        `json:"sleep_ms,omitempty"`
 	Stop        *string     `json:"stop,omitempty"`
@@ -89,6 +90,12 @@ type ExecStep struct {
 	Command string `json:"command"`
 }
 
+// EvalStep asks to run Code like OMP's eval tool: kind execute, title "eval",
+// the code as raw input and no command.
+type EvalStep struct {
+	Code string `json:"code"`
+}
+
 // typeName is the step's report label.
 func (s Step) typeName() string {
 	switch {
@@ -106,6 +113,8 @@ func (s Step) typeName() string {
 		return "read"
 	case s.Exec != nil:
 		return "exec"
+	case s.Eval != nil:
+		return "eval"
 	case s.DirectWrite != nil:
 		return "direct_write"
 	case s.SleepMS != nil:
@@ -126,15 +135,19 @@ func (s Step) typeName() string {
 	return "unknown"
 }
 
-// loadScenario reads FAKEAGENT_SCENARIO (a JSON array of steps).
-func loadScenario() ([]Step, error) {
-	raw := os.Getenv("FAKEAGENT_SCENARIO")
+// loadScenario reads the variable name (FAKEAGENT_SCENARIO when empty): a JSON
+// array of steps.
+func loadScenario(name string) ([]Step, error) {
+	if name == "" {
+		name = "FAKEAGENT_SCENARIO"
+	}
+	raw := os.Getenv(name)
 	if raw == "" {
 		return nil, nil
 	}
 	var steps []Step
 	if err := json.Unmarshal([]byte(raw), &steps); err != nil {
-		return nil, fmt.Errorf("FAKEAGENT_SCENARIO: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return steps, nil
 }
