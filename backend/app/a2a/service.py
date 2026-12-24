@@ -505,7 +505,7 @@ async def question_agents(db: AsyncSession, q: Question) -> list[QuestionAgent]:
     out = []
     for a in await project_agents(db, q.target_project_id):
         aid = str(a.id)
-        outcomes = [t["outcome"] for t in q.tries or [] if t["agent_id"] == aid]
+        outcomes = [t["outcome"] for t in routing.counted_tries(q) if t["agent_id"] == aid]
         tried = outcomes[-1] if outcomes else "tried" if aid in (q.tried_agent_ids or []) else None
         waiting_for = q.status == QuestionStatus.queued and q.prefer_only and q.prefer_agent_id == a.id
         out.append(QuestionAgent(id=a.id, name=a.name, program=a.program, state=await routing.agent_state(db, a),
@@ -536,15 +536,15 @@ OUTCOME_WORDS = {"failed": "failed", "no_answer": "gave no answer", "stopped": "
 
 async def human_reason(db: AsyncSession, q: Question) -> HumanReasonOut | None:
     """Why the question is with a person, in words; None while it isn't."""
-    from app.a2a.routing import SYSTEM_RETRY_CAP  # local: routing imports this module
+    from app.a2a.routing import SYSTEM_RETRY_CAP, counted_tries  # local: routing imports this module
 
     if q.status != QuestionStatus.needs_human or q.human_reason is None:
         return None
     key = (await db.get(Project, q.target_project_id)).key
     code = q.human_reason
-    if code == HumanReason.all_tried and q.tries:
+    if code == HumanReason.all_tried and counted_tries(q):
         parts = []
-        for t in q.tries:
+        for t in counted_tries(q):
             agent = await db.get(Agent, uuid.UUID(t["agent_id"]))
             parts.append(f"{agent.name if agent else 'a removed agent'} {OUTCOME_WORDS.get(t['outcome'], 'tried')}")
         tries = ", ".join(parts)

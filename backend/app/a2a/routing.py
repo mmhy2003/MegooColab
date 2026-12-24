@@ -60,11 +60,34 @@ def run_ending(run: AgentRun) -> str:
     return "no_answer"
 
 
-def record_try(q: Question, agent_id: uuid.UUID, outcome: str) -> None:
+def record_entry(q: Question, agent_id: uuid.UUID, outcome: str, *, reason: str | None = None,
+                 detail: str | None = None, counted: bool = True) -> None:
+    """One ended run of the round: a try (counted) or a system retry."""
+    entry = {"agent_id": str(agent_id), "outcome": outcome, "reason": reason, "detail": detail, "counted": counted}
+    q.tries = [*(q.tries or []), entry]
+
+
+def record_try(q: Question, agent_id: uuid.UUID, outcome: str, reason: str | None = None,
+               detail: str | None = None) -> None:
     aid = str(agent_id)
     if aid not in (q.tried_agent_ids or []):
         q.tried_agent_ids = [*(q.tried_agent_ids or []), aid]
-    q.tries = [*(q.tries or []), {"agent_id": aid, "outcome": outcome}]
+    record_entry(q, agent_id, outcome, reason=reason, detail=detail)
+
+
+def counted_tries(q: Question) -> list[dict]:
+    """The round's tries, without its system retries; an entry from before MC-367 (no "counted") is a try."""
+    return [t for t in q.tries or [] if t.get("counted", True)]
+
+
+def _entry_detail(run: AgentRun, agent: Agent | None) -> str | None:
+    """What the entry's sentence names besides the reason: the denied path, or the model that errored."""
+    reason = run.reason or ""
+    if reason.startswith("tool_denied:"):
+        return reason.removeprefix("tool_denied:")
+    if reason == "model_error":
+        return agent.model if agent else None
+    return None
 
 
 def preferred(q: Question, agent: Agent) -> bool:
@@ -367,6 +390,7 @@ async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
     from app.a2a.service import notify  # local: the service imports this module
 
     if ending == "system":
+        record_entry(q, run.agent_id, "system", reason=run.reason, counted=False)
         q.system_retries += 1
         if q.system_retries >= SYSTEM_RETRY_CAP:
             await _to_human(db, q, HumanReason.system_retries_used)
@@ -376,7 +400,7 @@ async def on_answer_run_finished(db: AsyncSession, run: AgentRun) -> None:
         await notify(db, q)
         await route_question(db, q.id, skip_agent_id=run.agent_id)  # the same agent again on the loop's next pass
         return
-    record_try(q, run.agent_id, ending)
+    record_try(q, run.agent_id, ending, run.reason, _entry_detail(run, await db.get(Agent, run.agent_id)))
     q.attempts += 1
     if q.attempts >= MAX_ATTEMPTS:
         await _to_human(db, q, HumanReason.tries_used)
