@@ -4348,6 +4348,11 @@ export interface components {
              * @default []
              */
             problems: string[];
+            /**
+             * Answers Blocked
+             * @default false
+             */
+            answers_blocked: boolean;
             /** Bindings */
             bindings: components["schemas"]["BindingOut"][];
             runner?: components["schemas"]["RunnerInfo"] | null;
@@ -4549,6 +4554,11 @@ export interface components {
              * @default []
              */
             problems: string[];
+            /**
+             * Answers Blocked
+             * @default false
+             */
+            answers_blocked: boolean;
             /** Bindings */
             bindings: components["schemas"]["BindingOut"][];
             runner?: components["schemas"]["RunnerInfo"] | null;
@@ -7139,6 +7149,11 @@ export interface components {
              * @default []
              */
             problems: string[];
+            /**
+             * Answers Blocked
+             * @default false
+             */
+            answers_blocked: boolean;
             /** Bindings */
             bindings: components["schemas"]["BindingOut"][];
             runner?: components["schemas"]["RunnerInfo"] | null;
@@ -7545,6 +7560,11 @@ export interface components {
             /** Resends Left */
             resends_left: number;
             resent_by: components["schemas"]["Ref"] | null;
+            /**
+             * Run Log
+             * @default []
+             */
+            run_log: components["schemas"]["RunLogEntry"][];
         };
         /** QuestionSettings */
         QuestionSettings: {
@@ -7833,6 +7853,19 @@ export interface components {
             /** Name */
             name: string;
             program: components["schemas"]["AgentProgram"];
+        };
+        /** RunLogEntry */
+        RunLogEntry: {
+            /** Agent */
+            agent: string;
+            /** Program */
+            program: string | null;
+            /** Text */
+            text: string;
+            /** Counted */
+            counted: boolean;
+            /** Retry */
+            retry: number | null;
         };
         /** RunOut */
         RunOut: {

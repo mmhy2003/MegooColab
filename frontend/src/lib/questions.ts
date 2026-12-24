@@ -29,6 +29,9 @@ export const QUESTION_STATUSES: { value: QuestionStatus; label: string }[] = [
 /** How many times a person may send a question back to the agents (mirrors backend routing.RESEND_LIMIT). */
 export const RESEND_LIMIT = 3;
 
+/** How many system retries a question gets in a round before it goes to a person (mirrors backend routing). */
+export const SYSTEM_RETRY_CAP = 5;
+
 /** How an agent's try at a question ended, after its name: "slw-claude gave no answer". */
 export const TRY_OUTCOME_TEXT: Record<string, string> = {
   failed: "failed",

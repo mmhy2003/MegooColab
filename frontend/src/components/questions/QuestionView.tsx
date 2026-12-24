@@ -7,6 +7,7 @@ import { useState } from "react";
 import { AnswerForm } from "@/components/questions/AnswerForm";
 import { DraftReview } from "@/components/questions/DraftReview";
 import { ResendActions } from "@/components/questions/ResendActions";
+import { RunLog } from "@/components/questions/RunLog";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Markdown } from "@/components/ui/Markdown";
@@ -44,7 +45,8 @@ export function QuestionView({ question: q }: { question: Question }) {
         <p>
           <Badge tone={STATUS_TONE[q.status as QuestionStatus] ?? "muted"}>{statusLine(q)}</Badge>
         </p>
-        {q.human_reason && <p className="text-xs text-muted-foreground">{q.human_reason.text}</p>}
+        <RunLog question={q} />
+        {q.human_reason &&<p className="text-xs text-muted-foreground">{q.human_reason.text}</p>}
         {waitsFor && q.resent_by && (
           <p className="text-xs text-muted-foreground">
             {`${q.resent_by.name} asked ${waitsFor} to answer it. It waits until ${waitsFor} is free.`}
