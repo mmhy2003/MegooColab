@@ -80,8 +80,10 @@ RUNNER_FAILURE_CODES = frozenset({
     "mcp_http_unsupported", "worktree_failed", "not_bound", "files_failed", "commit_failed", "adapter_start_failed",
     "initialize_failed", "session_failed", "prompt_failed", "invalid_run_files", "busy", "git_state_unreadable",
     "start_branch_missing", "repository_not_matched", "start_branch_fetch_failed", "model_unavailable",
-    "effort_unavailable", "shutting_down",
+    "effort_unavailable", "shutting_down", "model_error",
 })
+# why a completed answering run gave no answer: OMP's denied tool command (MC-367); kept as the run's reason
+TOOL_DENIED_REASONS = frozenset({"tool_denied:eval", "tool_denied:mcp-megoocolab"})
 
 log = logging.getLogger(__name__)
 
@@ -1198,6 +1200,8 @@ async def finish_run(
             # allowed metadata)
             reason = error if error in RUNNER_FAILURE_CODES else "agent_error"
             log.warning("run %s failed on the runner: %.200s", run.id, strip_nul(error or ""))
+        elif outcome == "completed" and run.question_id is not None and error in TOOL_DENIED_REASONS:
+            reason = error
         await _transition(
             db, run, RunStatus(outcome), f"agent_run_{outcome}", owner_id=agent.owner_id,
             actor_id=run.cancelled_by if outcome == "cancelled" else None,

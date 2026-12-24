@@ -35,6 +35,7 @@ const queued = (preference: Question["preference"]): Question => ({
   resends_left: 3,
   resent_by: null,
   source: "web",
+  run_log: [],
 });
 
 const slwOmp = { id: "a1", name: "slw-omp" };

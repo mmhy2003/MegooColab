@@ -68,16 +68,25 @@ func git(repo string, args ...string) (string, error) {
 // A failed add is cleaned up before Ensure returns, so a retry starts afresh.
 // What Ensure repairs, and cleanup that fails, is written to logw.
 func Ensure(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, taskKey, title string) (path, branch string, err error) {
-	path, branch, _, err = EnsureFrom(ctx, logw, repo, cacheRoot, agentID, taskKey, title, nil)
+	path, branch, _, err = EnsureFrom(ctx, logw, repo, cacheRoot, agentID, taskKey, title, "", nil)
 	return path, branch, err
 }
 
-// EnsureFrom is Ensure with the start point of a new branch: startPoint is
-// called only when the task's branch has to be created ("" is HEAD), and its
+// AgentTag is the part of an answering branch's name that tells agents apart: the slug of the agent id's first 8
+// characters. Two agents of one clone answering the same question then each get a branch of their own.
+func AgentTag(agentID string) string {
+	if len(agentID) > 8 {
+		agentID = agentID[:8]
+	}
+	return Slug(agentID)
+}
+
+// EnsureFrom is Ensure with a tag and the start point of a new branch. The branch is megoo/<key>-<tag>-<slug>, or
+// megoo/<key>-<slug> when tag is "". startPoint is called only when the task's branch has to be created ("" is HEAD), and its
 // error is returned as is. created says the branch was created by this call.
 // A new branch has no upstream, so nothing is written to the repository's
 // shared config; the finish stage's push -u sets the upstream.
-func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, taskKey, title string,
+func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, taskKey, title, tag string,
 	startPoint func() (string, error)) (path, branch string, created bool, err error) {
 	if logw == nil {
 		logw = io.Discard
@@ -88,7 +97,11 @@ func EnsureFrom(ctx context.Context, logw io.Writer, repo, cacheRoot, agentID, t
 	if path, err = PathFor(cacheRoot, agentID, taskKey); err != nil {
 		return "", "", false, err
 	}
-	branch = "megoo/" + taskKey + "-" + Slug(title)
+	branch = "megoo/" + taskKey + "-"
+	if tag != "" {
+		branch += tag + "-"
+	}
+	branch += Slug(title)
 	unlock, err := lockPath(ctx, path)
 	if err != nil {
 		return "", "", false, fmt.Errorf("worktree: %w", err)

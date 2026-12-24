@@ -1,7 +1,9 @@
 package adapters
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -65,18 +67,24 @@ func TestModeFor(t *testing.T) {
 }
 
 func TestDefaultSpecs(t *testing.T) {
-	s, err := forOS("linux", "claude_code", noEnv, lookAll)
+	s, err := forOS("linux", "claude_code", noEnv, lookAll, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/claude-agent-acp@0.94.0"}) {
 		t.Fatalf("claude spec = %+v", s)
 	}
-	s, _ = forOS("linux", "codex", noEnv, lookAll)
+	s, _ = forOS("linux", "codex", noEnv, lookAll, t.TempDir())
 	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/codex-acp@2.3.0"}) {
 		t.Fatalf("codex spec = %+v", s)
 	}
-	if _, err := forOS("linux", "other", noEnv, lookAll); err == nil {
+	for _, program := range []string{ClaudeCode, Codex} {
+		s, _ := forOS("linux", program, noEnv, lookAll, t.TempDir())
+		if len(s.Files) != 0 {
+			t.Fatalf("%s files = %+v, want none", program, s.Files)
+		}
+	}
+	if _, err := forOS("linux", "other", noEnv, lookAll, t.TempDir()); err == nil {
 		t.Fatal("unknown program must fail")
 	}
 }
@@ -86,7 +94,7 @@ func TestDefaultSpecs(t *testing.T) {
 func TestClaudeCodeKeepsLongCommandsInTheForeground(t *testing.T) {
 	want := []string{"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1", "BASH_DEFAULT_TIMEOUT_MS=1800000", "BASH_MAX_TIMEOUT_MS=10800000"}
 	for _, goos := range []string{"linux", "windows"} {
-		s, err := forOS(goos, "claude_code", noEnv, lookAll)
+		s, err := forOS(goos, "claude_code", noEnv, lookAll, t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -94,14 +102,14 @@ func TestClaudeCodeKeepsLongCommandsInTheForeground(t *testing.T) {
 			t.Fatalf("%s: claude env = %v, want %v", goos, s.Env, want)
 		}
 	}
-	s, _ := forOS("linux", "codex", noEnv, lookAll)
+	s, _ := forOS("linux", "codex", noEnv, lookAll, t.TempDir())
 	if len(s.Env) != 0 {
 		t.Fatalf("codex env = %v, want none", s.Env)
 	}
 }
 
 func TestWindowsUsesNpxCmd(t *testing.T) {
-	s, err := forOS("windows", "codex", noEnv, lookAll)
+	s, err := forOS("windows", "codex", noEnv, lookAll, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,14 +128,14 @@ func TestOverrideEnv(t *testing.T) {
 		}
 		return ""
 	}
-	s, err := forOS("windows", "claude_code", env, lookAll)
+	s, err := forOS("windows", "claude_code", env, lookAll, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s.Command != `C:\Program Files\fake agent.exe` || !reflect.DeepEqual(s.Args, []string{"--scenario", "a b", "plain"}) {
 		t.Fatalf("spec = %+v", s)
 	}
-	s, _ = forOS("linux", "codex", env, lookAll)
+	s, _ = forOS("linux", "codex", env, lookAll, t.TempDir())
 	if s.Command != "/bin/fake" || len(s.Args) != 0 {
 		t.Fatalf("spec = %+v", s)
 	}
@@ -135,7 +143,7 @@ func TestOverrideEnv(t *testing.T) {
 
 func TestOverrideEnvUnterminatedQuote(t *testing.T) {
 	env := func(string) string { return `"oops` }
-	if _, err := forOS("linux", "codex", env, lookAll); err == nil {
+	if _, err := forOS("linux", "codex", env, lookAll, t.TempDir()); err == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -152,11 +160,11 @@ func lookOnly(name string) func(string) (string, error) {
 }
 
 func TestWindowsNpxFallback(t *testing.T) {
-	s, err := forOS("windows", "codex", noEnv, lookOnly("npx.cmd"))
+	s, err := forOS("windows", "codex", noEnv, lookOnly("npx.cmd"), t.TempDir())
 	if err != nil || s.Command != "npx.cmd" {
 		t.Fatalf("only npx.cmd present: %+v %v", s, err)
 	}
-	s, err = forOS("windows", "codex", noEnv, lookOnly("npx.exe"))
+	s, err = forOS("windows", "codex", noEnv, lookOnly("npx.exe"), t.TempDir())
 	if err != nil || s.Command != "npx" {
 		t.Fatalf("only npx.exe present: %+v %v", s, err)
 	}
@@ -174,5 +182,31 @@ func TestSessionMetaPlugins(t *testing.T) {
 	none := SessionMeta("claude_code", policy.ReadOnly, "")["claudeCode"].(map[string]any)["options"].(map[string]any)
 	if _, ok := none["plugins"]; ok {
 		t.Fatal("plugins without a plugin dir")
+	}
+}
+
+func TestSpecWriteFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "omp")
+	path := filepath.Join(dir, "overlay.yml")
+	if err := (Spec{Files: []File{{Path: path, Content: "old"}}}).WriteFiles(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Spec{Files: []File{{Path: path, Content: "new"}}}).WriteFiles(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != "new" {
+		t.Fatalf("content = %q, %v", b, err)
+	}
+}
+
+// OMP runs start in parallel: a file that already holds its content is left alone, never emptied while one is read.
+func TestSpecWriteFilesLeavesAnEqualFileAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "overlay.yml")
+	if err := os.WriteFile(path, []byte("same"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Spec{Files: []File{{Path: path, Content: "same"}}}).WriteFiles(); err != nil {
+		t.Fatalf("the equal file was written again: %v", err)
 	}
 }

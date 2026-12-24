@@ -42,19 +42,19 @@ async def test_human_reason_names_each_agent_and_outcome(client, db):
     await _set(qid, status="needs_human", human_reason="all_tried", tries=tries)
     assert (await _get(client, asker, qid))["human_reason"] == {
         "code": "all_tried",
-        "text": "Every agent of QBB has tried: alpha failed, beta gave no answer.",
-        "short": "alpha failed, beta gave no answer",
+        "text": "Every agent of QBB has tried.",
+        "short": "alpha: Failed; beta: Ended without submitting an answer",
     }
 
     await _set(qid, prefer_only=True, prefer_agent_id=alpha.id)
     reason = (await _get(client, asker, qid))["human_reason"]
-    assert reason["text"] == "Every agent it was sent to has tried: alpha failed, beta gave no answer."
+    assert (reason["text"], reason["short"]) == ("Every agent it was sent to has tried.",
+                                                 "alpha: Failed; beta: Ended without submitting an answer")
 
     await _set(qid, prefer_only=False, prefer_agent_id=None,
                tries=[{"agent_id": str(uuid.uuid4()), "outcome": "failed"}])
     reason = (await _get(client, asker, qid))["human_reason"]
-    assert (reason["text"], reason["short"]) == ("Every agent of QBB has tried: a removed agent failed.",
-                                                 "a removed agent failed")
+    assert (reason["text"], reason["short"]) == ("Every agent of QBB has tried.", "a removed agent: Failed")
 
 
 async def test_human_reason_texts_for_each_code(client, db):
@@ -62,8 +62,8 @@ async def test_human_reason_texts_for_each_code(client, db):
     qid = await _question(db, asker)
     cases = [
         ({"human_reason": "tries_used", "attempts": 3}, "3 tries used.", "3 tries used"),
-        ({"human_reason": "system_retries_used"}, "The runner kept dropping the run (5 system retries).",
-         "the runner kept dropping the run"),
+        ({"human_reason": "system_retries_used"}, "The run was dropped or refused 5 times.",
+         "the run was dropped or refused 5 times"),
         ({"human_reason": "no_agent"}, "No agent of QBB can answer it.", "no agent of QBB can answer it"),
         ({"human_reason": "all_tried", "tries": []}, "Every agent of QBB has tried.", "every agent has tried"),
     ]

@@ -19,11 +19,12 @@ import (
 // testClient is a bare ACP client: it rejects tools titled "deny*", fails
 // writes under /forbidden and serves reads from a map.
 type testClient struct {
-	mu       sync.Mutex
-	updates  []acp.SessionUpdate
-	writes   map[string]string
-	files    map[string]string
-	permReqs []acp.RequestPermissionRequest
+	mu        sync.Mutex
+	updates   []acp.SessionUpdate
+	writes    map[string]string
+	files     map[string]string
+	permReqs  []acp.RequestPermissionRequest
+	rejectAll bool // reject every permission request
 }
 
 func (c *testClient) ReadTextFile(_ context.Context, p acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
@@ -51,7 +52,7 @@ func (c *testClient) RequestPermission(_ context.Context, p acp.RequestPermissio
 	defer c.mu.Unlock()
 	c.permReqs = append(c.permReqs, p)
 	want := acp.PermissionOptionKindAllowOnce
-	if p.ToolCall.Title != nil && strings.HasPrefix(*p.ToolCall.Title, "deny") {
+	if c.rejectAll || p.ToolCall.Title != nil && strings.HasPrefix(*p.ToolCall.Title, "deny") {
 		want = acp.PermissionOptionKindRejectOnce
 	}
 	for _, o := range p.Options {
@@ -105,15 +106,21 @@ func start(t *testing.T, scenario any, meta map[string]any) *session {
 // startIn starts the fake agent with its working directory set to dir ("" for the test's own).
 func startIn(t *testing.T, dir string, scenario any, meta map[string]any, servers ...acp.McpServer) *session {
 	t.Helper()
-	bin := testutil.BuildFakeAgent(t)
 	sc, err := json.Marshal(scenario)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return launch(t, dir, nil, []string{"FAKEAGENT_SCENARIO=" + string(sc)}, &testClient{}, meta, servers...)
+}
+
+// launch starts the fake agent with these arguments and extra environment, and opens a session with cl.
+func launch(t *testing.T, dir string, args, env []string, cl *testClient, meta map[string]any, servers ...acp.McpServer) *session {
+	t.Helper()
+	bin := testutil.BuildFakeAgent(t)
 	report := filepath.Join(t.TempDir(), "report.json")
-	cmd := exec.Command(bin)
+	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "FAKEAGENT_SCENARIO="+string(sc), "FAKEAGENT_REPORT="+report)
+	cmd.Env = append(append(os.Environ(), env...), "FAKEAGENT_REPORT="+report)
 	cmd.Stderr = os.Stderr
 	in, _ := cmd.StdinPipe()
 	out, _ := cmd.StdoutPipe()
@@ -121,7 +128,7 @@ func startIn(t *testing.T, dir string, scenario any, meta map[string]any, server
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	cl := &testClient{writes: map[string]string{}, files: map[string]string{"/ws/a.txt": "hello"}}
+	cl.writes, cl.files = map[string]string{}, map[string]string{"/ws/a.txt": "hello"}
 	conn := acp.NewClientSideConnection(cl, in, out)
 	ctx := context.Background()
 	if _, err := conn.Initialize(ctx, acp.InitializeRequest{
@@ -474,5 +481,103 @@ func TestFakeAgentGatesMcpCallsLikeClaudeCode(t *testing.T) {
 				t.Errorf("request = kind %v title %v", *reqs[0].ToolCall.Kind, *reqs[0].ToolCall.Title)
 			}
 		})
+	}
+}
+
+// An eval step asks like OMP's eval tool: kind execute, title "eval", the code as raw input and no command.
+func TestEvalStepAsksAsAnExecuteWithCode(t *testing.T) {
+	code := "megoocolab.submit_answer({})"
+	sc, _ := json.Marshal([]any{map[string]any{"eval": map[string]any{"code": code}}})
+	for _, c := range []struct {
+		reject  bool
+		outcome string
+	}{{false, "allowed"}, {true, "rejected"}} {
+		t.Run(c.outcome, func(t *testing.T) {
+			s := launch(t, "", nil, []string{"FAKEAGENT_SCENARIO=" + string(sc)}, &testClient{rejectAll: c.reject}, nil)
+			if _, err := s.conn.Prompt(context.Background(), acp.PromptRequest{SessionId: s.sid, Prompt: []acp.ContentBlock{acp.TextBlock("go")}}); err != nil {
+				t.Fatal(err)
+			}
+			r := s.finish(t)
+			steps, _ := r["steps"].([]any)
+			if len(steps) != 1 {
+				t.Fatalf("steps = %v", steps)
+			}
+			step := steps[0].(map[string]any)
+			if step["type"] != "eval" || step["outcome"] != c.outcome {
+				t.Errorf("step = %v, want eval %s", step, c.outcome)
+			}
+			s.client.mu.Lock()
+			defer s.client.mu.Unlock()
+			sawCall := false
+			for _, u := range s.client.updates {
+				if u.ToolCall != nil && u.ToolCall.Title == "eval" && u.ToolCall.Kind == acp.ToolKindExecute {
+					sawCall = true
+				}
+			}
+			if !sawCall {
+				t.Errorf("no tool_call titled eval of kind execute: %+v", s.client.updates)
+			}
+			if len(s.client.permReqs) != 1 {
+				t.Fatalf("permission requests = %d", len(s.client.permReqs))
+			}
+			tc := s.client.permReqs[0].ToolCall
+			if tc.Kind == nil || *tc.Kind != acp.ToolKindExecute || tc.Title == nil || *tc.Title != "eval" {
+				t.Errorf("request = kind %v title %v", tc.Kind, tc.Title)
+			}
+			input, _ := tc.RawInput.(map[string]any)
+			if input["code"] != code {
+				t.Errorf("raw input = %#v, want code %q", tc.RawInput, code)
+			}
+			if _, has := input["command"]; has {
+				t.Errorf("raw input has a command: %#v", tc.RawInput)
+			}
+		})
+	}
+}
+
+// --version prints the fake agent's version ($FAKEAGENT_VERSION, else 0.0.0) and exits, as `omp --version` does.
+func TestVersionFlag(t *testing.T) {
+	bin := testutil.BuildFakeAgent(t)
+	report := filepath.Join(t.TempDir(), "report.json")
+	for _, c := range []struct{ env, want string }{{"", "fakeagent 0.0.0"}, {"19.8.9", "fakeagent 19.8.9"}} {
+		cmd := exec.Command(bin, "--version")
+		cmd.Env = append(os.Environ(), "FAKEAGENT_VERSION="+c.env, "FAKEAGENT_REPORT="+report)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("--version: %v", err)
+		}
+		if got := strings.TrimSpace(string(out)); got != c.want {
+			t.Errorf("--version = %q, want %q", got, c.want)
+		}
+	}
+	// it never wrote a report, so it can't overwrite one of a run sharing the file
+	if _, err := os.Stat(report); !os.IsNotExist(err) {
+		t.Errorf("--version wrote a report: %v", err)
+	}
+}
+
+// --scenario-var NAME takes the steps from $NAME instead of $FAKEAGENT_SCENARIO, so two programs started from one
+// binary can each have their own scenario.
+func TestScenarioVar(t *testing.T) {
+	omp, _ := json.Marshal([]any{map[string]any{"say": "from omp"}})
+	other, _ := json.Marshal([]any{map[string]any{"say": "from default"}, map[string]any{"say": "again"}})
+	s := launch(t, "", []string{"--scenario-var", "FAKEAGENT_SCENARIO_OMP"},
+		[]string{"FAKEAGENT_SCENARIO=" + string(other), "FAKEAGENT_SCENARIO_OMP=" + string(omp)}, &testClient{}, nil)
+	if _, err := s.conn.Prompt(context.Background(), acp.PromptRequest{SessionId: s.sid, Prompt: []acp.ContentBlock{acp.TextBlock("go")}}); err != nil {
+		t.Fatal(err)
+	}
+	s.client.mu.Lock()
+	var said []string
+	for _, u := range s.client.updates {
+		if u.AgentMessageChunk != nil && u.AgentMessageChunk.Content.Text != nil {
+			said = append(said, u.AgentMessageChunk.Content.Text.Text)
+		}
+	}
+	s.client.mu.Unlock()
+	if strings.Join(said, "|") != "from omp" {
+		t.Errorf("said = %v, want the FAKEAGENT_SCENARIO_OMP steps", said)
+	}
+	if steps, _ := s.finish(t)["steps"].([]any); len(steps) != 1 {
+		t.Errorf("steps = %v", steps)
 	}
 }

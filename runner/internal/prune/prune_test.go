@@ -112,7 +112,7 @@ func newFixture(t *testing.T) *fixture {
 	runGit(t, f.repo, "remote", "add", "origin", f.origin)
 	runGit(t, f.repo, "push", "-q", "origin", "HEAD:refs/heads/main")
 
-	path, b, _, err := worktree.EnsureFrom(context.Background(), nil, f.repo, f.cache, agent, key, "t", nil)
+	path, b, _, err := worktree.EnsureFrom(context.Background(), nil, f.repo, f.cache, agent, key, "t", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

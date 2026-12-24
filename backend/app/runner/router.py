@@ -138,7 +138,9 @@ async def _apply_reports(conn: RunnerConn, reports: list[AgentReport | AgentStat
     owned = set(conn.owned_agents)
     changed: set[uuid.UUID] = set()
     for r in reports:
-        if r.agent_id in owned and conn.set_availability(r.agent_id, r.available, r.problems):
+        if r.agent_id in owned and conn.set_availability(
+            r.agent_id, r.available, r.problems, getattr(r, "read_only_tools", None)
+        ):
             changed.add(r.agent_id)
     await _publish_availability(conn.user_id, changed)
     await _dispatch(conn.user_id)

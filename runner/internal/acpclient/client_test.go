@@ -729,3 +729,95 @@ func TestReadTextFileInAllowedDir(t *testing.T) {
 		t.Fatalf("allowed folder: %q %v", r.Content, err)
 	}
 }
+
+// OMP reaches MegooColab through the mcp-megoocolab command or an eval of the megoocolab global. A denial of
+// either is reported with its path, so the run can say why no answer came; any other denial is not.
+func TestIndirectMcpDenialIsReported(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	record := acpclient.WithIndirectMcpDenied(func(p string) {
+		mu.Lock()
+		defer mu.Unlock()
+		paths = append(paths, p)
+	})
+	h := startAt(t, t.TempDir(), policy.ReadOnly, []any{
+		map[string]any{"exec": map[string]any{"command": "mcp-megoocolab submit_answer --answer_md x"}},
+		map[string]any{"eval": map[string]any{"code": "await megoocolab.submit_answer({})"}},
+		map[string]any{"exec": map[string]any{"command": "rm -rf x"}},
+		map[string]any{"exec": map[string]any{"command": "mcp-megoocolabx submit_answer"}},
+		map[string]any{"eval": map[string]any{"code": "await fs.rm('x')"}},
+	}, record)
+	h.prompt(t)
+	mu.Lock()
+	got := append([]string(nil), paths...)
+	mu.Unlock()
+	if want := []string{acpclient.IndirectCommand, acpclient.IndirectEval}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("denied paths = %v, want %v", got, want)
+	}
+	// the permission updates are what they were without the callback
+	var decisions []any
+	for _, p := range h.rec.ofKind("permission") {
+		decisions = append(decisions, p["decision"])
+	}
+	if !reflect.DeepEqual(decisions, []any{"denied", "denied", "denied", "denied", "denied"}) {
+		t.Fatalf("decisions = %v", decisions)
+	}
+	h.rec.checkShape(t)
+	_ = h.steps(t)
+
+	// an allowed call reports nothing
+	paths = nil
+	w := startAt(t, t.TempDir(), policy.Workspace, []any{
+		map[string]any{"exec": map[string]any{"command": "mcp-megoocolab submit_answer --answer_md x"}},
+	}, record)
+	w.prompt(t)
+	if s := w.steps(t); len(s) != 1 || s[0]["outcome"] != "allowed" {
+		t.Fatalf("steps = %v", s)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 0 {
+		t.Fatalf("an allowed call was reported: %v", paths)
+	}
+}
+
+// Active says whether the agent did anything in its turn: a message, a plan or a tool call. Replayed history
+// and blank text do not count.
+func TestActive(t *testing.T) {
+	root := t.TempDir()
+	pol, err := policy.New(policy.ReadOnly, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	text := func(s string) acp.SessionNotification {
+		return acp.SessionNotification{Update: acp.UpdateAgentMessageText(s)}
+	}
+	updates := map[string]acp.SessionNotification{
+		"message":     text("hello"),
+		"plan":        {Update: acp.UpdatePlan(acp.PlanEntry{Content: "step", Priority: acp.PlanEntryPriorityHigh, Status: acp.PlanEntryStatusPending})},
+		"tool":        {Update: acp.StartToolCall("t1", "read", acp.WithStartKind(acp.ToolKindRead))},
+		"tool_update": {Update: acp.UpdateToolCall("t2", acp.WithUpdateStatus(acp.ToolCallStatusCompleted))},
+	}
+	for name, u := range updates {
+		c := acpclient.New(pol, root, func(string, map[string]any) {})
+		if c.Active() {
+			t.Fatalf("%s: a new client is active", name)
+		}
+		c.SetReplaying(true)
+		_ = c.SessionUpdate(ctx, u)
+		c.SetReplaying(false)
+		if c.Active() {
+			t.Fatalf("%s: a replayed update made the client active", name)
+		}
+		_ = c.SessionUpdate(ctx, u)
+		if !c.Active() {
+			t.Fatalf("%s: the update did not make the client active", name)
+		}
+	}
+	c := acpclient.New(pol, root, func(string, map[string]any) {})
+	_ = c.SessionUpdate(ctx, text("  \n"))
+	if c.Active() {
+		t.Fatal("blank text made the client active")
+	}
+}

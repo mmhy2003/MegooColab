@@ -104,6 +104,7 @@ class AgentOut(BaseModel):
     running: int = 0  # its running runs; above max_concurrent_runs after the owner lowered it
     runs: list[RunningItem] = []  # owner and admins only: what it works on now, newest first
     problems: list[str] = []
+    answers_blocked: bool = False  # its runner says it can't answer questions; they are not sent to it
     bindings: list[BindingOut]
     runner: RunnerInfo | None = None  # None while the owner's runner is offline
     machine: MachineOut | None = None  # owner and admins only; None when unlinked

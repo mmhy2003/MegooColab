@@ -59,6 +59,7 @@ const Q: Question = {
   resends_left: 3,
   resent_by: null,
   source: "web",
+  run_log: [],
 };
 const AGENT = { user: { id: "u2", name: "Bob" }, agent: { id: "a1", name: "Bob's Claude" } };
 
