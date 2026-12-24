@@ -43,3 +43,20 @@ func TestEmptyTurnOfAnotherRoleCompletes(t *testing.T) {
 	e := newEnvWithCache(t, `[]`, 1, t.TempDir())
 	endedWith(t, e.runRole("b1", "MEG-1", "read_only", "brainstorm"), "completed", "<nil>")
 }
+
+// OMP sends a failing model call's error as a message, then fails the prompt (the live check, HTTP 402).
+func TestFailedAnsweringPromptIsModelError(t *testing.T) {
+	e := newEnvWithCache(t, `[{"say":"402 Insufficient balance"},{"prompt_error":"402 Insufficient balance"}]`, 1, t.TempDir())
+	endedWith(t, e.runRole("q1", "MEG-Q1", "read_only", "answer"), "failed", "model_error")
+}
+
+func TestFailedPromptOfAnotherRoleStaysPromptFailed(t *testing.T) {
+	e := newEnvWithCache(t, `[{"prompt_error":"402 Insufficient balance"}]`, 1, t.TempDir())
+	endedWith(t, e.runRole("b1", "MEG-1", "read_only", "brainstorm"), "failed", "prompt_failed")
+}
+
+// An agent that dies mid-turn dropped the connection: that is not its model's error.
+func TestDroppedAnsweringAgentStaysPromptFailed(t *testing.T) {
+	e := newEnvWithCache(t, `[{"say":"working"},{"exit":3}]`, 1, t.TempDir())
+	endedWith(t, e.runRole("q1", "MEG-Q1", "read_only", "answer"), "failed", "prompt_failed")
+}

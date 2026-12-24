@@ -824,6 +824,16 @@ func stopReasonCode(r acp.StopReason) string {
 	return "stopped:other"
 }
 
+// connClosed tells whether the agent's connection has dropped.
+func connClosed(ac *acp.ClientSideConnection) bool {
+	select {
+	case <-ac.Done():
+		return true
+	default:
+		return false
+	}
+}
+
 // drive performs the run and returns its outcome and, for failures, a stable
 // error code. The details of a failure go to the run's log file, never to the
 // server.
@@ -1154,6 +1164,12 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 	}
 	client.Flush()
 	if err != nil {
+		// OMP sends a failing model call's error as a message and then fails the prompt (the live check, HTTP
+		// 402). For an answering run that is the model's error, unless the run was stopped or the connection
+		// dropped.
+		if rs.Role == "answer" && r.ctx.Err() == nil && !connClosed(ac) {
+			return fail("model_error", err)
+		}
 		return fail("prompt_failed", err)
 	}
 	graceful = true

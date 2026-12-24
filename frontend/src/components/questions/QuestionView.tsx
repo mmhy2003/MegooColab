@@ -46,7 +46,7 @@ export function QuestionView({ question: q }: { question: Question }) {
           <Badge tone={STATUS_TONE[q.status as QuestionStatus] ?? "muted"}>{statusLine(q)}</Badge>
         </p>
         <RunLog question={q} />
-        {q.human_reason &&<p className="text-xs text-muted-foreground">{q.human_reason.text}</p>}
+        {q.human_reason && <p className="text-xs text-muted-foreground">{q.human_reason.text}</p>}
         {waitsFor && q.resent_by && (
           <p className="text-xs text-muted-foreground">
             {`${q.resent_by.name} asked ${waitsFor} to answer it. It waits until ${waitsFor} is free.`}

@@ -33,7 +33,7 @@ import type { AccessToken, Agent, Project } from "@/lib/types";
 // the runner's problem for an OMP version whose MegooColab tools are denied in read-only runs (MC-367)
 const READ_ONLY_PROBLEM = "can't call MegooColab tools in read-only runs";
 
-const projectCount =(n: number) => `${n} ${n === 1 ? "project" : "projects"}`;
+const projectCount = (n: number) => `${n} ${n === 1 ? "project" : "projects"}`;
 
 function AgentDetails({
   agent,

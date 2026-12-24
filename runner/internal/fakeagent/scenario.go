@@ -28,6 +28,11 @@ type Step struct {
 	// says "steered: " and the steer's last line (without its "> "). It goes on
 	// when none arrives.
 	AwaitSteerMS *int `json:"await_steer_ms,omitempty"`
+	// PromptError fails the prompt with a JSON-RPC error carrying this message, as an agent whose model call
+	// failed does (OMP with a provider's HTTP 402).
+	PromptError *string `json:"prompt_error,omitempty"`
+	// Exit ends the agent's process with this code in the middle of the prompt: the connection drops.
+	Exit *int `json:"exit,omitempty"`
 
 	// IfPromptContains makes the step a conditional block: Then runs only when
 	// the current turn's prompt contains the text. One scenario can so drive
@@ -131,6 +136,10 @@ func (s Step) typeName() string {
 		return "run"
 	case s.AwaitSteerMS != nil:
 		return "await_steer"
+	case s.PromptError != nil:
+		return "prompt_error"
+	case s.Exit != nil:
+		return "exit"
 	}
 	return "unknown"
 }

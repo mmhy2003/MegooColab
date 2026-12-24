@@ -292,6 +292,14 @@ func (a *fakeAgent) Prompt(_ context.Context, p acp.PromptRequest) (acp.PromptRe
 			stop = acp.StopReason(*st.Stop)
 			break
 		}
+		if st.PromptError != nil {
+			a.flush()
+			return acp.PromptResponse{}, acp.NewInternalError(map[string]any{"error": *st.PromptError})
+		}
+		if st.Exit != nil {
+			a.flush()
+			os.Exit(*st.Exit)
+		}
 		if err := a.run(ctx, p.SessionId, st); err != nil {
 			if ctx.Err() != nil {
 				stop = acp.StopReasonCancelled
