@@ -60,20 +60,20 @@ func TestOmpOverlayContent(t *testing.T) {
 
 func TestOmpProblemNotFound(t *testing.T) {
 	for _, goos := range []string{"windows", "linux", "darwin"} {
-		if got := OmpProblem(goos, noEnv, noLook, version("18.12.6")); got != "omp not found" {
+		if got := OmpProblem(goos, noEnv, noLook, version("19.8.9")); got != "omp not found" {
 			t.Errorf("%s: %q", goos, got)
 		}
 	}
 }
 
 func TestOmpProblemTooOld(t *testing.T) {
-	if got := OmpProblem("linux", noEnv, okLook, version("omp 18.12.5")); got != "OMP 18.12.6 or newer is needed" {
+	if got := OmpProblem("linux", noEnv, okLook, version("omp 19.8.8")); got != "OMP 19.8.9 or newer is needed" {
 		t.Fatalf("got %q", got)
 	}
 }
 
 func TestOmpProblemFine(t *testing.T) {
-	for _, out := range []string{"18.12.6", "omp v18.13.0 (bun)\n", "19.0.0", "18.100.1"} {
+	for _, out := range []string{"19.8.9", "omp v19.9.0 (bun)\n", "20.0.0", "19.100.1"} {
 		if got := OmpProblem("darwin", noEnv, okLook, version(out)); got != "" {
 			t.Errorf("%q: %q", out, got)
 		}
@@ -82,12 +82,12 @@ func TestOmpProblemFine(t *testing.T) {
 
 func TestOmpProblemUnreadableVersion(t *testing.T) {
 	for _, out := range []string{"", "dev"} {
-		if got := OmpProblem("linux", noEnv, okLook, version(out)); got != "OMP 18.12.6 or newer is needed" {
+		if got := OmpProblem("linux", noEnv, okLook, version(out)); got != "OMP 19.8.9 or newer is needed" {
 			t.Errorf("%q: %q", out, got)
 		}
 	}
 	failing := func(string) (string, error) { return "", errors.New("exit 1") }
-	if got := OmpProblem("linux", noEnv, okLook, failing); got != "OMP 18.12.6 or newer is needed" {
+	if got := OmpProblem("linux", noEnv, okLook, failing); got != "OMP 19.8.9 or newer is needed" {
 		t.Errorf("failed --version: %q", got)
 	}
 }
@@ -99,10 +99,10 @@ func TestOmpProblemPowerShellShimOnly(t *testing.T) {
 		}
 		return "", errors.New("not found")
 	}
-	if got := OmpProblem("windows", noEnv, look, version("18.12.6")); got != "omp found but cannot be started; reinstall with the OMP installer" {
+	if got := OmpProblem("windows", noEnv, look, version("19.8.9")); got != "omp found but cannot be started; reinstall with the OMP installer" {
 		t.Fatalf("got %q", got)
 	}
-	if got := OmpProblem("linux", noEnv, look, version("18.12.6")); got != "omp not found" {
+	if got := OmpProblem("linux", noEnv, look, version("19.8.9")); got != "omp not found" {
 		t.Fatalf("linux: %q", got)
 	}
 }

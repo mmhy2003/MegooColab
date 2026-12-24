@@ -102,10 +102,14 @@ func forOS(goos, program string, getenv func(string) string, lookPath func(strin
 	}
 	if program == Omp {
 		// omp serves ACP itself. "write" overrides the person's own approval settings (a global yolo included): every
-		// command asks through session/request_permission, deletes and moves ask with their paths, and new and
-		// edited files are written through the runner's fs/write_text_file, so the runner's policy decides them all.
-		// always-ask is no good: it asks for writes and MCP calls by ACP elicitation, which the runner does not
-		// offer, so OMP denies every file write and MCP call (checked with omp 18.15.0).
+		// command asks through session/request_permission, deletes and moves ask with their paths, new and edited
+		// files are written through the runner's fs/write_text_file, so the runner's policy decides them all, and
+		// MCP tools are in the write tier, which "write" approves by itself. The overlay turns the tool commands
+		// (mcp-megoocolab in bash, the megoocolab global in eval) and the MCP namespace off, so MegooColab's tools
+		// are direct tools (mcp__megoocolab_submit_answer) that a read-only run can call (checked with omp 19.8.9,
+		// internal/jobs/omp_live_test.go). always-ask is no good: it asks for writes and MCP calls by ACP
+		// elicitation, which the runner does not offer, so OMP denies every file write and MCP call (seen with
+		// omp 18.15.0).
 		overlay, err := filepath.Abs(OmpOverlayPath(cacheRoot))
 		if err != nil {
 			return Spec{}, fmt.Errorf("adapters: %w", err)

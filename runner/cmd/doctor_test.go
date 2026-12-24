@@ -160,12 +160,12 @@ func TestDoctorOmpMissingIsNotAFailure(t *testing.T) {
 }
 
 func TestDoctorOmpTooOld(t *testing.T) {
-	run := func(name string, args ...string) (string, error) { return "omp 18.0.0\n", nil }
+	run := func(name string, args ...string) (string, error) { return "omp 19.4.9\n", nil }
 	res := doctor{lookPath: fakeLook(), run: run}.checkOmp()
-	if res.OK || !strings.Contains(res.Hint, "OMP 18.12.6 or newer is needed") {
+	if res.OK || !strings.Contains(res.Hint, "OMP 19.8.9 or newer is needed") {
 		t.Fatalf("line = %q", res.Line())
 	}
-	run = func(name string, args ...string) (string, error) { return "18.12.6\n", nil }
+	run = func(name string, args ...string) (string, error) { return "19.8.9\n", nil }
 	if res := (doctor{lookPath: fakeLook(), run: run}).checkOmp(); !res.OK || !strings.HasPrefix(res.Line(), "[OK] omp: ") {
 		t.Fatalf("new enough: %q", res.Line())
 	}

@@ -5,8 +5,9 @@ import (
 	"strconv"
 )
 
-// OmpMinVersion is the oldest OMP that can run agents: the first with ACP steering (_session/steering).
-const OmpMinVersion = "18.12.6"
+// OmpMinVersion is the oldest OMP that can run agents: the oldest checked with the runner's overlay (OmpOverlay),
+// which gives the model MegooColab's tools directly.
+const OmpMinVersion = "19.8.9"
 
 var semver = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 
