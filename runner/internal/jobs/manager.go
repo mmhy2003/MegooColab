@@ -186,6 +186,7 @@ type run struct {
 	gitBefore       *protocol.GitState
 	gitAfter        *protocol.GitState
 	snapBefore      *gitstate.Snapshot
+	deniedPath      string // the first indirect path to MegooColab's tools the policy denied (acpclient.Indirect*)
 
 	// masks are the run's MCP token and secrets: none of them leaves in an update, the summary or the log.
 	// held is the end of the message text so far that may be the start of one.
@@ -196,6 +197,16 @@ type run struct {
 
 	images runImages // guarded by mu
 }
+
+// denied is the first indirect path to MegooColab's tools the policy denied in this run, or "".
+func (r *run) denied() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.deniedPath
+}
+
+// onIndirectDenied: the policy denied agent a call of MegooColab's tools through an indirect path in a run of kind.
+func (m *Manager) onIndirectDenied(agent protocol.WelcomeAgent, kind policy.Kind) {}
 
 // emit sends one metadata update with the next seq. The acpclient calls it in order.
 func (r *run) emit(kind string, data map[string]any) {
@@ -976,6 +987,14 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 		opts = append(opts, acpclient.WithFlushInterval(m.FlushInterval))
 	}
 	opts = append(opts, acpclient.WithMasks(r.masks))
+	opts = append(opts, acpclient.WithIndirectMcpDenied(func(p string) {
+		r.mu.Lock()
+		if r.deniedPath == "" {
+			r.deniedPath = p
+		}
+		r.mu.Unlock()
+		m.onIndirectDenied(agent, kind)
+	}))
 	servers := mcpServers(rs.Mcp)
 	if man, err := tools.LoadManifest(); err == nil {
 		opts = append(opts, acpclient.WithSafeMcpServers(tools.SafeServers(man, agent.Program)))
@@ -1061,14 +1080,26 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 		return fail("prompt_failed", err)
 	}
 	graceful = true
+	// A read-only run that ends after a denied call of MegooColab's tools says so: it is why no answer came.
+	completed := func() (string, string) {
+		if kind == policy.ReadOnly {
+			if p := r.denied(); p != "" {
+				return "completed", "tool_denied:" + p
+			}
+		}
+		return "completed", ""
+	}
 	switch resp.StopReason {
 	case acp.StopReasonEndTurn:
-		return "completed", ""
+		if rs.Role == "answer" && !client.Active() {
+			return fail("model_error", errors.New("the agent's turn ended with no message, tool call or plan"))
+		}
+		return completed()
 	case acp.StopReasonCancelled:
 		// Read-only Claude runs in plan mode: the denied switch_mode ("Approve
 		// Plan") ends the turn as cancelled. Only a cancel we asked for counts.
 		if kind == policy.ReadOnly && !r.cancelled() {
-			return "completed", ""
+			return completed()
 		}
 		return "cancelled", ""
 	}
