@@ -818,8 +818,14 @@ func (m *Manager) drive(r *run, rs protocol.RunStart, agent protocol.WelcomeAgen
 			worktree.Discard(marked, wtPath, logf)
 			_ = use.ClearMark()
 		}
+		// Each agent answers a question on a branch of its own: a branch checked out by another agent of this clone
+		// gives a detached worktree, which a read-only run refuses. A reviewer still gets the task's branch, detached.
+		tag := ""
+		if rs.Role == "answer" {
+			tag = worktree.AgentTag(rs.AgentID)
+		}
 		wt, taskBranch, created, err = worktree.EnsureFrom(r.ctx, logf, repo, m.cacheRoot, rs.AgentID, rs.Task.Key,
-			rs.Task.Title, func() (string, error) {
+			rs.Task.Title, tag, func() (string, error) {
 				res, err := startbranch.Resolve(r.ctx, logf, repo, rs.Branch)
 				start = res
 				return res.StartPoint, err

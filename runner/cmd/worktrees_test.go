@@ -108,7 +108,7 @@ func newPruneFixture(t *testing.T) *pruneFixture {
 // worktree makes the worktree <agent>/<key>, with nothing of its own, last used 30 days ago.
 func (f *pruneFixture) worktree(t *testing.T, agent, key string) string {
 	t.Helper()
-	path, _, _, err := worktree.EnsureFrom(context.Background(), nil, f.repo, f.cache, agent, key, "t", nil)
+	path, _, _, err := worktree.EnsureFrom(context.Background(), nil, f.repo, f.cache, agent, key, "t", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

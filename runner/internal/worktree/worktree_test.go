@@ -203,7 +203,7 @@ func TestEnsureStartsFromGivenPoint(t *testing.T) {
 	runGit(t, repo, "commit", "-q", "-m", "d")
 	tip := runGit(t, repo, "rev-parse", "develop")
 	runGit(t, repo, "checkout", "-q", "-")
-	path, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-10", "x",
+	path, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-10", "x", "",
 		func() (string, error) { return "develop", nil })
 	if err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
@@ -216,15 +216,15 @@ func TestEnsureStartsFromGivenPoint(t *testing.T) {
 func TestEnsureReuseDoesNotCallStartPoint(t *testing.T) {
 	repo, cache := newRepo(t), t.TempDir()
 	never := func() (string, error) { t.Fatal("startPoint called"); return "", nil }
-	if _, _, _, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-11", "x",
+	if _, _, _, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-11", "x", "",
 		func() (string, error) { return "", nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-11", "x", never); err != nil || created {
+	if _, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-11", "x", "", never); err != nil || created {
 		t.Fatalf("created=%v err=%v", created, err)
 	}
 	runGit(t, repo, "branch", "megoo/MEG-12-x")
-	if _, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-12", "x", never); err != nil || created {
+	if _, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-12", "x", "", never); err != nil || created {
 		t.Fatalf("existing branch: created=%v err=%v", created, err)
 	}
 }
@@ -232,7 +232,7 @@ func TestEnsureReuseDoesNotCallStartPoint(t *testing.T) {
 func TestEnsureStartPointErrorReturnedAsIs(t *testing.T) {
 	repo, cache := newRepo(t), t.TempDir()
 	boom := errors.New("start_branch_missing")
-	_, _, _, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-13", "x",
+	_, _, _, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-13", "x", "",
 		func() (string, error) { return "", boom })
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
@@ -292,7 +292,7 @@ func TestEnsureNewBranchHasNoUpstream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-14", "x",
+	_, _, created, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-14", "x", "",
 		func() (string, error) { return "origin/develop", nil })
 	if err != nil || !created {
 		t.Fatalf("created=%v err=%v", created, err)
@@ -302,5 +302,28 @@ func TestEnsureNewBranchHasNoUpstream(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(filepath.Join(repo, ".git", "config")); string(after) != string(cfg) {
 		t.Fatalf("the shared config changed:\n%s", after)
+	}
+}
+
+func TestAgentTag(t *testing.T) {
+	for in, want := range map[string]string{"b018a389-7134-4a77-81dd-4fa41150d9cd": "b018a389", "AB_c": "ab-c"} {
+		if got := AgentTag(in); got != want {
+			t.Errorf("AgentTag(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestEnsureWithTagNamesTheBranch(t *testing.T) {
+	repo, cache := newRepo(t), t.TempDir()
+	path, branch, _, err := EnsureFrom(context.Background(), io.Discard, repo, cache, "a", "MEG-Q3", "Which header?",
+		"agent1ab", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if branch != "megoo/MEG-Q3-agent1ab-which-header" {
+		t.Fatalf("branch = %q", branch)
+	}
+	if got := runGit(t, path, "rev-parse", "--abbrev-ref", "HEAD"); got != branch {
+		t.Fatalf("worktree is on %q", got)
 	}
 }
