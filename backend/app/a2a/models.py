@@ -87,7 +87,9 @@ class Question(IdMixin, Base):
         MutableList.as_mutable(JSONB), default=list, server_default=text("'[]'::jsonb")
     )
     attempts: Mapped[int] = mapped_column(default=0)
-    # one {"agent_id", "outcome"} per try of the current round (outcome in TRY_OUTCOMES), kept with tried_agent_ids
+    # one {"agent_id", "outcome", "reason", "detail", "counted"} per ended run of the current round: a try (outcome
+    # in TRY_OUTCOMES, kept with tried_agent_ids) or a system retry (outcome "system", counted false); an entry
+    # without "counted" is a try
     tries: Mapped[list] = mapped_column(
         MutableList.as_mutable(JSONB), default=list, server_default=text("'[]'::jsonb")
     )

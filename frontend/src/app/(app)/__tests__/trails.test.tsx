@@ -133,7 +133,7 @@ describe("the top bar's trail", () => {
         asked_by: { user: { id: "u1", name: "Ann" }, agent: null }, preference: null, kb_document_id: null,
         kb_document_readable: false, created_at: "2026-10-26T10:00:00Z", answered_at: null, can_answer: false,
         can_approve: false, can_withdraw: false, human_reason: null, can_retry: false, can_assign: false,
-        resends_left: 3, resent_by: null,
+        resends_left: 3, resent_by: null, run_log: [],
       }],
     });
     show(<QuestionPage />);

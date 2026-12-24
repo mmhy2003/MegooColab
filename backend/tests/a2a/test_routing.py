@@ -212,7 +212,7 @@ async def test_run_without_answer_retries_other_agent_then_needs_human_after_3(c
         q = await db.get(Question, qid, populate_existing=True)
         assert (q.status, q.attempts, len(q.tried_agent_ids)) == (QuestionStatus.needs_human, 3, 3)
         assert q.human_reason == "tries_used"
-        assert q.tries == [{"agent_id": a, "outcome": "no_answer"} for a in seen]
+        assert q.tries == [_try(a, "no_answer") for a in seen]
     finally:
         _cleanup(m1, m2, m3)
 
@@ -306,7 +306,11 @@ def test_answer_prompt_without_earlier_has_no_thread_section():
     ("cancelled", "runner_unauthorized", None, None, "system"),
     ("cancelled", None, uuid.uuid4(), None, "stopped"),
     ("failed", "agent_error", None, None, "failed"),
-    ("failed", "worktree_failed", None, None, "failed"),
+    ("failed", "worktree_failed", None, None, "system"),
+    ("failed", "git_state_unreadable", None, None, "system"),
+    ("failed", "files_failed", None, None, "system"),
+    ("failed", "adapter_start_failed", None, None, "system"),
+    ("failed", "model_error", None, None, "failed"),
     ("completed", None, None, None, "no_answer"),
     ("failed", "runner_disconnected", None, ({"head": "a", "dirty": False}, {"head": "b", "dirty": False}),
      "violation"),
@@ -418,8 +422,8 @@ async def _runs_now(qid):
 
 
 def _system_retried(q):
-    return (q.status, q.tried_agent_ids, q.tries, q.attempts, q.system_retries) == (
-        QuestionStatus.queued, [], [], 0, 1)
+    return (q.status, q.tried_agent_ids, [t["counted"] for t in q.tries], q.attempts, q.system_retries) == (
+        QuestionStatus.queued, [], [False], 0, 1)
 
 
 @pytest.mark.parametrize("reason", ["busy", "runner_disconnected"])
@@ -531,7 +535,7 @@ async def test_tries_record_their_outcomes(client, db):
         async with SessionLocal() as s:
             await finish_run(s, m1.id, run.id, "completed", "no answer", None)
         q = await db.get(Question, qid, populate_existing=True)
-        assert q.tries == [{"agent_id": a1["id"], "outcome": "no_answer"}]
+        assert q.tries == [_try(a1["id"], "no_answer")]
 
         stopped = await _question(db, asker)
         [run] = await _runs(db, stopped)
@@ -539,6 +543,135 @@ async def test_tries_record_their_outcomes(client, db):
         r = await client.post(f"/api/agent-runs/{run.id}/cancel")
         assert r.status_code == 204, r.text
         q = await db.get(Question, stopped, populate_existing=True)
-        assert (q.tries, q.attempts) == ([{"agent_id": a1["id"], "outcome": "stopped"}], 1)
+        assert (q.tries, q.attempts) == ([_try(a1["id"], "stopped")], 1)
+    finally:
+        _cleanup(m1)
+
+
+def _try(agent_id, outcome, reason=None, detail=None):
+    return {"agent_id": agent_id, "outcome": outcome, "reason": reason, "detail": detail, "counted": True}
+
+
+async def _finished(m, qid, outcome, reason):
+    """The question's only run is started and ends with `outcome` and `reason`; the question afterwards."""
+    from tests.a2a.test_review_fixes import _set_running
+
+    [run] = [r for r in await _runs_now(qid) if r.status in ("queued", "running")]
+    await _set_running(run.id)
+    async with SessionLocal() as s:
+        await finish_run(s, m.id, run.id, outcome, "", reason)
+    async with SessionLocal() as s:
+        return await s.get(Question, qid)
+
+
+async def test_system_retry_is_an_entry_not_a_try(client, db):
+    from tests.a2a.test_review_fixes import _conn
+
+    m1, _m2, asker = await _world(client, db)
+    a1 = await _agent(client, m1)
+    await _conn(m1, a1)
+    try:
+        qid = await _question(db, asker)
+        q = await _finished(m1, qid, "failed", "git_state_unreadable")
+        assert q.tries == [{"agent_id": a1["id"], "outcome": "system", "reason": "git_state_unreadable",
+                            "detail": None, "counted": False}]
+        assert (q.tried_agent_ids, q.attempts, q.system_retries) == ([], 0, 1)
+    finally:
+        _cleanup(m1)
+
+
+async def test_try_entry_keeps_its_reason(client, db):
+    from tests.a2a.test_review_fixes import _conn
+
+    m1, m2, asker = await _world(client, db)
+    a1 = await _agent(client, m1)
+    await _conn(m1, a1)
+    try:
+        qid = await _question(db, asker)
+        q = await _finished(m1, qid, "completed", "tool_denied:eval")
+        assert q.tries == [_try(a1["id"], "no_answer", "tool_denied:eval", "eval")]
+        assert (q.tried_agent_ids, q.attempts) == ([a1["id"]], 1)
+
+        await _set(qid, tried_agent_ids=[], tries=[], attempts=0, status=QuestionStatus.queued)
+        await _set_model(a1["id"], None)  # the program's own default
+        await _route(qid)
+        q = await _finished(m1, qid, "failed", "model_error")
+        assert q.tries == [_try(a1["id"], "failed", "model_error", None)]
+
+        await _set(qid, tried_agent_ids=[], tries=[], attempts=0, status=QuestionStatus.queued)
+        await _set_model(a1["id"], "opus")
+        await _route(qid)
+        q = await _finished(m1, qid, "failed", "model_error")
+        assert q.tries == [_try(a1["id"], "failed", "model_error", "opus")]
+    finally:
+        _cleanup(m1)
+
+
+async def _set_model(agent_id, model):
+    async with SessionLocal() as s:
+        (await s.get(Agent, uuid.UUID(agent_id))).model = model
+        await s.commit()
+
+
+def test_old_entries_read_as_tries():
+    aid = str(uuid.uuid4())
+    old = {"agent_id": aid, "outcome": "failed"}
+    system = {"agent_id": aid, "outcome": "system", "reason": "busy", "detail": None, "counted": False}
+    assert routing.counted_tries(Question(tries=[old, system])) == [old]
+
+
+async def test_picker_ignores_system_entries(client, db):
+    m1, _m2, asker = await _world(client, db)
+    a1 = await _agent(client, m1)
+    qid = await _question(db, asker)
+    await _set(qid, tries=[{"agent_id": a1["id"], "outcome": "system", "reason": "git_state_unreadable",
+                            "detail": None, "counted": False}])
+    q = await db.get(Question, qid, populate_existing=True)
+    [picked] = await service.question_agents(db, q)
+    assert picked.tried is None
+
+
+OMP_BLOCKED = "OMP 19.8.9 can't call MegooColab tools in read-only runs"
+
+
+def _block(conn, agent, read_only_tools=False):
+    conn.set_availability(uuid.UUID(agent["id"]), True, [OMP_BLOCKED], read_only_tools)
+
+
+async def test_routing_skips_an_agent_that_cannot_answer(client, db):
+    m1, m2, asker = await _world(client, db)
+    blocked = await _agent(client, m1)
+    able = await _agent(client, m2)
+    await _online(m1, blocked)
+    await _online(m2, able)
+    _block(registry._conns[m1.id], blocked)
+    try:
+        qid = await _question(db, asker)
+        [run] = await _runs(db, qid)
+        assert str(run.agent_id) == able["id"]
+    finally:
+        _cleanup(m1, m2)
+
+
+async def test_blocked_agent_is_taken_again_after_a_new_status(client, db):
+    m1, _m2, asker = await _world(client, db)
+    agent = await _agent(client, m1)
+    await _online(m1, agent)
+    conn = registry._conns[m1.id]
+    _block(conn, agent)
+    try:
+        async with SessionLocal() as s:
+            assert await routing.agent_state(s, await s.get(Agent, uuid.UUID(agent["id"]))) == "offline"
+        qid = await _question(db, asker)
+        assert await _runs(db, qid) == []
+        assert (await db.get(Question, qid)).status == QuestionStatus.queued  # not needs_human: it may come back
+
+        assert conn.set_availability(uuid.UUID(agent["id"]), True, []) is True  # the block is gone: a change
+        async with SessionLocal() as s:
+            await routing.route_queued(s)
+            await s.commit()
+        [run] = await _runs(db, qid)
+        assert str(run.agent_id) == agent["id"]
+        assert (await db.get(Question, qid, populate_existing=True)).status == QuestionStatus.routed
     finally:
         _cleanup(m1)

@@ -614,7 +614,7 @@ func TestProbeOmpNeedsOmpNotNode(t *testing.T) {
 		}
 		return "", errors.New("missing")
 	}
-	m.RunVersion = func(string) (string, error) { return "18.12.6", nil }
+	m.RunVersion = func(string) (string, error) { return "19.8.9", nil }
 	ompWelcome(t, m)
 	got := probed(m)
 	if a := got["omp"]; !a.Available || len(a.Problems) != 0 {
@@ -628,9 +628,9 @@ func TestProbeOmpNeedsOmpNotNode(t *testing.T) {
 func TestProbeOmpTooOld(t *testing.T) {
 	m := New(func(any) error { return nil }, t.TempDir())
 	m.LookPath = func(s string) (string, error) { return "/bin/" + s, nil }
-	m.RunVersion = func(string) (string, error) { return "omp 18.0.1", nil }
+	m.RunVersion = func(string) (string, error) { return "omp 19.8.8", nil }
 	ompWelcome(t, m)
-	if a := probed(m)["omp"]; a.Available || !reflect.DeepEqual(a.Problems, []string{"OMP 18.12.6 or newer is needed"}) {
+	if a := probed(m)["omp"]; a.Available || !reflect.DeepEqual(a.Problems, []string{"OMP 19.8.9 or newer is needed"}) {
 		t.Errorf("omp agent = %+v", a)
 	}
 }
@@ -647,7 +647,7 @@ func TestProbeOmpVersionRecheckedAfterUpgrade(t *testing.T) {
 		}
 		return "/bin/" + s, nil
 	}
-	out := "omp 18.0.0"
+	out := "omp 19.4.9"
 	m.RunVersion = func(string) (string, error) { return out, nil }
 	ompWelcome(t, m)
 	if a := probed(m)["omp"]; a.Available {
@@ -657,7 +657,7 @@ func TestProbeOmpVersionRecheckedAfterUpgrade(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("new and longer"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	out = "omp 18.12.6"
+	out = "omp 19.8.9"
 	if a := probed(m)["omp"]; !a.Available {
 		t.Fatalf("upgraded omp still reported: %+v", a)
 	}
@@ -667,7 +667,7 @@ func TestProbeOmpVersionCachedPerPath(t *testing.T) {
 	m := New(func(any) error { return nil }, t.TempDir())
 	m.LookPath = func(s string) (string, error) { return "/bin/" + s, nil }
 	calls := 0
-	m.RunVersion = func(string) (string, error) { calls++; return "18.12.6", nil }
+	m.RunVersion = func(string) (string, error) { calls++; return "19.8.9", nil }
 	ompWelcome(t, m)
 	probed(m)
 	probed(m)

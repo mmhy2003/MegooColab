@@ -30,6 +30,8 @@ export type StartRunnerOptions = {
   adapterOverride: string;
   /** Steps for FAKEAGENT_SCENARIO. */
   scenario: unknown[];
+  /** A program's own steps, in place of `scenario` for that program (OMP: FAKEAGENT_SCENARIO_OMP). */
+  scenarios?: { omp?: unknown[] };
   /** Path to the built megoocolab-runner. */
   runnerBin: string;
   /** Extra environment for the runner and so for the fake agent (FAKEAGENT_SESSIONS_DIR, FAKEAGENT_RESUME, ...). */
@@ -60,11 +62,13 @@ export function isolatedEnv(home: string): NodeJS.ProcessEnv {
  * its handle right away: it does not wait for the runner to connect (wait for "Online" in the UI).
  */
 export function startRunner(opts: StartRunnerOptions): RunnerHandle {
+  const omp = opts.scenarios?.omp;
   const env = {
     ...isolatedEnv(opts.home),
     MEGOO_ADAPTER_CLAUDE_CODE: `"${opts.adapterOverride}"`,
-    MEGOO_ADAPTER_OMP: `"${opts.adapterOverride}"`,
+    MEGOO_ADAPTER_OMP: omp ? `"${opts.adapterOverride}" --scenario-var FAKEAGENT_SCENARIO_OMP` : `"${opts.adapterOverride}"`,
     FAKEAGENT_SCENARIO: JSON.stringify(opts.scenario),
+    ...(omp ? { FAKEAGENT_SCENARIO_OMP: JSON.stringify(omp) } : {}),
     // the models and effort levels the Claude Code adapter offers, so a new agent's default model (Opus 5.5) is
     // chosen as on a real machine
     FAKEAGENT_MODELS: "default=Default (recommended),opus=Opus 5.5,sonnet=Sonnet 5.5",
@@ -133,13 +137,25 @@ export function readReports(dir: string): FakeAgentReport[] {
     .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as FakeAgentReport);
 }
 
-/** A runner token whose runner runs the agent: an agent works only on the machine of the token it is linked to. */
-export async function mintLinkedRunnerToken(request: APIRequestContext, agentId: string, name: string): Promise<string> {
-  const headers = { "X-Megoo-Client": "web" };
-  const minted = await request.post("/api/tokens", { data: { name, scopes: ["runner"] }, headers });
+const WEB = { "X-Megoo-Client": "web" };
+
+/** A new runner token: its secret logs a runner in, its id is what an agent is linked to. */
+export async function mintRunnerToken(request: APIRequestContext, name: string): Promise<{ id: string; secret: string }> {
+  const minted = await request.post("/api/tokens", { data: { name, scopes: ["runner"] }, headers: WEB });
   expect(minted.ok(), await minted.text()).toBeTruthy();
   const { token, secret } = (await minted.json()) as { token: { id: string }; secret: string };
-  const linked = await request.patch(`/api/agents/${agentId}`, { data: { runner_token_id: token.id }, headers });
+  return { id: token.id, secret };
+}
+
+/** Links the agent to a runner token: an agent works only on the machine of the token it is linked to. */
+export async function linkAgent(request: APIRequestContext, agentId: string, tokenId: string): Promise<void> {
+  const linked = await request.patch(`/api/agents/${agentId}`, { data: { runner_token_id: tokenId }, headers: WEB });
   expect(linked.ok(), await linked.text()).toBeTruthy();
+}
+
+/** A runner token whose runner runs the agent. */
+export async function mintLinkedRunnerToken(request: APIRequestContext, agentId: string, name: string): Promise<string> {
+  const { id, secret } = await mintRunnerToken(request, name);
+  await linkAgent(request, agentId, id);
   return secret;
 }

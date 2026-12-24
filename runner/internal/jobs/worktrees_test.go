@@ -130,14 +130,14 @@ func TestPassLogsRemovalsAndChangedReasonsOnce(t *testing.T) {
 	ctx := context.Background()
 
 	// MEG-1 holds an uncommitted file; MEG-2's branch is pushed, so it can go.
-	dirty, _, _, err := worktree.EnsureFrom(ctx, nil, repo, cache, "agent-1", "MEG-1", "t", nil)
+	dirty, _, _, err := worktree.EnsureFrom(ctx, nil, repo, cache, "agent-1", "MEG-1", "t", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dirty, "wip.txt"), []byte("wip"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	clean, branch, _, err := worktree.EnsureFrom(ctx, nil, repo, cache, "agent-1", "MEG-2", "t", nil)
+	clean, branch, _, err := worktree.EnsureFrom(ctx, nil, repo, cache, "agent-1", "MEG-2", "t", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

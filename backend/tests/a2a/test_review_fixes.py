@@ -151,7 +151,8 @@ async def test_rejecting_the_only_agents_draft_asks_a_human(client, db):
             await s.commit()
         q = await _q(qid)
         assert q.status == QuestionStatus.needs_human and q.redacted is False
-        assert q.tries == [{"agent_id": a1["id"], "outcome": "rejected"}] and q.human_reason == "all_tried"
+        assert q.tries == [{"agent_id": a1["id"], "outcome": "rejected", "reason": None, "detail": None,
+                            "counted": True}] and q.human_reason == "all_tried"
     finally:
         _cleanup(m1)
 

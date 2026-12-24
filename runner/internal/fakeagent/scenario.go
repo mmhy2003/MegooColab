@@ -16,6 +16,7 @@ type Step struct {
 	Write       *FileStep   `json:"write,omitempty"`
 	Read        *FileStep   `json:"read,omitempty"`
 	Exec        *ExecStep   `json:"exec,omitempty"`
+	Eval        *EvalStep   `json:"eval,omitempty"`
 	DirectWrite *FileStep   `json:"direct_write,omitempty"`
 	SleepMS     *int        `json:"sleep_ms,omitempty"`
 	Stop        *string     `json:"stop,omitempty"`
@@ -27,6 +28,11 @@ type Step struct {
 	// says "steered: " and the steer's last line (without its "> "). It goes on
 	// when none arrives.
 	AwaitSteerMS *int `json:"await_steer_ms,omitempty"`
+	// PromptError fails the prompt with a JSON-RPC error carrying this message, as an agent whose model call
+	// failed does (OMP with a provider's HTTP 402).
+	PromptError *string `json:"prompt_error,omitempty"`
+	// Exit ends the agent's process with this code in the middle of the prompt: the connection drops.
+	Exit *int `json:"exit,omitempty"`
 
 	// IfPromptContains makes the step a conditional block: Then runs only when
 	// the current turn's prompt contains the text. One scenario can so drive
@@ -89,6 +95,12 @@ type ExecStep struct {
 	Command string `json:"command"`
 }
 
+// EvalStep asks to run Code like OMP's eval tool: kind execute, title "eval",
+// the code as raw input and no command.
+type EvalStep struct {
+	Code string `json:"code"`
+}
+
 // typeName is the step's report label.
 func (s Step) typeName() string {
 	switch {
@@ -106,6 +118,8 @@ func (s Step) typeName() string {
 		return "read"
 	case s.Exec != nil:
 		return "exec"
+	case s.Eval != nil:
+		return "eval"
 	case s.DirectWrite != nil:
 		return "direct_write"
 	case s.SleepMS != nil:
@@ -122,19 +136,27 @@ func (s Step) typeName() string {
 		return "run"
 	case s.AwaitSteerMS != nil:
 		return "await_steer"
+	case s.PromptError != nil:
+		return "prompt_error"
+	case s.Exit != nil:
+		return "exit"
 	}
 	return "unknown"
 }
 
-// loadScenario reads FAKEAGENT_SCENARIO (a JSON array of steps).
-func loadScenario() ([]Step, error) {
-	raw := os.Getenv("FAKEAGENT_SCENARIO")
+// loadScenario reads the variable name (FAKEAGENT_SCENARIO when empty): a JSON
+// array of steps.
+func loadScenario(name string) ([]Step, error) {
+	if name == "" {
+		name = "FAKEAGENT_SCENARIO"
+	}
+	raw := os.Getenv(name)
 	if raw == "" {
 		return nil, nil
 	}
 	var steps []Step
 	if err := json.Unmarshal([]byte(raw), &steps); err != nil {
-		return nil, fmt.Errorf("FAKEAGENT_SCENARIO: %w", err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	return steps, nil
 }

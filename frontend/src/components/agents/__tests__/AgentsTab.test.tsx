@@ -178,6 +178,32 @@ describe("AgentsTab", () => {
     expect(within(card).queryByRole("heading", { name: "Working on" })).not.toBeInTheDocument();
   });
 
+  it("the card lists the agent's problems", () => {
+    show([agent({ problems: ["omp not found"] })]);
+    const card = screen.getByRole("region", { name: AGENTS[0].name });
+    const items = within(within(card).getByRole("list", { name: "Problems" })).getAllByRole("listitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("omp not found");
+    expect(items[0]).toHaveClass("text-xs", "text-amber");
+    expect(card).not.toHaveTextContent("Questions are not sent to this agent");
+  });
+
+  it("under OMP's read-only problem, says questions are not sent to the agent", () => {
+    const problem = "OMP 19.9.2 can't call MegooColab tools in read-only runs";
+    show([agent({ program: "omp", answers_blocked: true, problems: [problem] })]);
+    const card = screen.getByRole("region", { name: AGENTS[0].name });
+    const item = within(within(card).getByRole("list", { name: "Problems" })).getByRole("listitem");
+    expect(item).toHaveTextContent(problem);
+    const line = within(item).getByText("Questions are not sent to this agent until OMP's version changes.");
+    expect(line).toHaveClass("text-muted-foreground");
+  });
+
+  it("has no problem list when the agent has no problems", () => {
+    show();
+    const card = screen.getByRole("region", { name: AGENTS[0].name });
+    expect(within(card).queryByRole("list", { name: "Problems" })).not.toBeInTheDocument();
+  });
+
   it("points to the Runner tab when there are no machines", () => {
     show([], false);
     expect(screen.getByText("No agents yet.")).toBeInTheDocument();

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/acp-go-sdk"
 	"github.com/mmhy2003/megoocolab/runner/internal/adapters"
@@ -48,6 +49,40 @@ func WithSafeMcpServers(names []string) Option {
 	}
 }
 
+// The paths through which OMP's model reaches MegooColab's tools when they are not direct tools: the megoocolab
+// global in its eval tool, and the mcp-megoocolab command in bash.
+const (
+	IndirectEval    = "eval"
+	IndirectCommand = "mcp-megoocolab"
+)
+
+// WithIndirectMcpDenied calls f with the path (IndirectEval or IndirectCommand) each time the policy denies a call
+// of MegooColab's tools through one of them. It is called without the client's lock held.
+func WithIndirectMcpDenied(f func(path string)) Option {
+	return func(c *Client) { c.onIndirectDenied = f }
+}
+
+// indirectMcpPath is the indirect path a tool call takes to MegooColab's tools, or "" for any other call.
+func indirectMcpPath(kind acp.ToolKind, command string, rawInput any) string {
+	if kind != acp.ToolKindExecute {
+		return ""
+	}
+	if rest, ok := strings.CutPrefix(strings.TrimSpace(command), IndirectCommand); ok {
+		if rest == "" || unicode.IsSpace(rune(rest[0])) {
+			return IndirectCommand
+		}
+		return ""
+	}
+	if command == "" {
+		if in, ok := rawInput.(map[string]any); ok {
+			if code, ok := in["code"].(string); ok && strings.Contains(code, "megoocolab.") {
+				return IndirectEval
+			}
+		}
+	}
+	return ""
+}
+
 type toolInfo struct {
 	kind    acp.ToolKind
 	command string
@@ -63,11 +98,14 @@ type Client struct {
 	masks    mask.Set
 	safeMcp  []*regexp.Regexp // titles of Tool Hub MCP tools safe in read-only runs
 
+	onIndirectDenied func(path string)
+
 	mu        sync.Mutex // guards everything below and serializes emit
 	msg       strings.Builder
 	timer     *time.Timer
 	tools     map[acp.ToolCallId]*toolInfo
 	replaying bool // a session/load is in flight: updates are replayed history
+	active    bool // the agent sent a message, a plan or a tool call (not replayed)
 }
 
 var _ acp.Client = (*Client)(nil)
@@ -79,6 +117,20 @@ func New(pol policy.Policy, root string, emit func(kind string, data map[string]
 		o(c)
 	}
 	return c
+}
+
+// Active reports whether the agent sent a message, a plan or a tool call since the client was made. Replayed
+// history and blank text don't count.
+func (c *Client) Active() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.active
+}
+
+func (c *Client) markActive() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.active = true
 }
 
 // SetReplaying switches the dropping of session/update. It is on while a
@@ -236,6 +288,11 @@ func (c *Client) RequestPermission(_ context.Context, p acp.RequestPermissionReq
 	}
 	c.mu.Unlock()
 
+	if !d.Allow && c.onIndirectDenied != nil {
+		if path := indirectMcpPath(kind, command, p.ToolCall.RawInput); path != "" {
+			c.onIndirectDenied(path)
+		}
+	}
 	if option == nil {
 		return acp.RequestPermissionResponse{Outcome: acp.NewRequestPermissionOutcomeCancelled()}, nil
 	}
@@ -324,9 +381,13 @@ func (c *Client) SessionUpdate(_ context.Context, n acp.SessionNotification) err
 	switch {
 	case u.AgentMessageChunk != nil:
 		if t := u.AgentMessageChunk.Content.Text; t != nil {
+			if strings.TrimSpace(t.Text) != "" {
+				c.markActive()
+			}
 			c.addMessage(t.Text)
 		}
 	case u.Plan != nil:
+		c.markActive()
 		entries := make([]acp.PlanEntry, len(u.Plan.Entries))
 		for i, e := range u.Plan.Entries {
 			e.Content = c.scrub(e.Content)
@@ -337,6 +398,7 @@ func (c *Client) SessionUpdate(_ context.Context, n acp.SessionNotification) err
 		tc := u.ToolCall
 		info := &toolInfo{kind: tc.Kind, command: commandOf(tc.RawInput), title: tc.Title}
 		c.mu.Lock()
+		c.active = true
 		c.tools[tc.ToolCallId] = info
 		c.emitLocked("tool", toolData(info.kind, c.display(info.kind, info.title, info.command), tc.Status))
 		c.mu.Unlock()
@@ -349,6 +411,7 @@ func (c *Client) SessionUpdate(_ context.Context, n acp.SessionNotification) err
 func (c *Client) toolUpdate(tu *acp.SessionToolCallUpdate) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.active = true
 	info := c.tools[tu.ToolCallId]
 	if info == nil {
 		info = &toolInfo{kind: acp.ToolKindOther}

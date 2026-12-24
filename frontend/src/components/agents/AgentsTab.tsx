@@ -30,6 +30,9 @@ import {
 import { errorMessage } from "@/lib/errors";
 import type { AccessToken, Agent, Project } from "@/lib/types";
 
+// the runner's problem for an OMP version whose MegooColab tools are denied in read-only runs (MC-367)
+const READ_ONLY_PROBLEM = "can't call MegooColab tools in read-only runs";
+
 const projectCount = (n: number) => `${n} ${n === 1 ? "project" : "projects"}`;
 
 function AgentDetails({
@@ -75,6 +78,18 @@ function AgentDetails({
         <RunnerUpdateArrow runner={agent.runner} ownerId={agent.owner.id} />
         <AgentMenu agent={agent} onChanged={() => void onChanged()} onDeleted={onDeleted} onError={setError} />
       </div>
+      {agent.problems.length > 0 && (
+        <ul aria-label="Problems" className="space-y-1">
+          {agent.problems.map((problem) => (
+            <li key={problem} className="text-xs text-amber">
+              {problem}
+              {agent.answers_blocked && problem.includes(READ_ONLY_PROBLEM) && (
+                <p className="text-muted-foreground">Questions are not sent to this agent until OMP&apos;s version changes.</p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <p role="alert" className="text-sm text-pink">{error}</p>}
       {(agent.runs ?? []).length > 0 && (
         <div className="space-y-2">

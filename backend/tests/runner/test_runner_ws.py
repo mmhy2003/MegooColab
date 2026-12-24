@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -127,6 +128,7 @@ async def test_welcome_lists_agents_and_bindings(db, tc_factory):
                 }
             ],
             "grace_seconds": 60,
+            "read_only_tools_report": True,
         }
 
 
@@ -154,6 +156,55 @@ async def test_hello_marks_agent_online_and_disconnect_offline(db, tc_factory):
         _wait_status(tc, a["id"], "offline")
         _wait_status(tc, b["id"], "online")
     _wait_status(tc, b["id"], "offline")
+
+
+async def test_welcome_asks_for_read_only_tools_reports(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, token = await _owner(db, tc)
+    with tc.websocket_connect(URL, headers=token["headers"]) as ws:
+        assert ws.receive_json()["read_only_tools_report"] is True
+
+
+def _wait_blocked(agent_id: str, expected: bool) -> None:
+    """Runner messages are processed asynchronously: poll until the registry agrees."""
+    from app.runner.registry import registry
+
+    deadline = time.monotonic() + 3
+    while registry.answers_blocked(uuid.UUID(agent_id)) != expected:
+        assert time.monotonic() < deadline, f"answers_blocked stayed {not expected}"
+        time.sleep(0.02)
+
+
+async def test_agent_status_read_only_tools_false_blocks_answers(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, token = await _owner(db, tc)
+    a = _agent(tc, program="omp")
+    problem = "OMP 19.8.9 can't call MegooColab tools in read-only runs"
+    with tc.websocket_connect(URL, headers=token["headers"]) as ws:
+        ws.receive_json()
+        ws.send_json(_hello([{"agent_id": a["id"], "available": True, "problems": []}]))
+        _wait_status(tc, a["id"], "online")
+        _wait_blocked(a["id"], False)
+        ws.send_json(
+            {"type": "agent_status", "agent_id": a["id"], "available": True, "problems": [problem],
+             "read_only_tools": False}
+        )
+        _wait_blocked(a["id"], True)
+        assert _status(tc, a["id"]) == "online"  # it still runs workspace work
+        ws.send_json({"type": "agent_status", "agent_id": a["id"], "available": True, "problems": []})
+        _wait_blocked(a["id"], False)
+
+
+async def test_hello_agent_report_refuses_read_only_tools(db, tc_factory):
+    tc = tc_factory(lifespan=True)
+    _, token = await _owner(db, tc)
+    a = _agent(tc)
+    with tc.websocket_connect(URL, headers=token["headers"]) as ws:
+        ws.receive_json()
+        ws.send_json(
+            _hello([{"agent_id": a["id"], "available": True, "problems": [], "read_only_tools": False}])
+        )
+        _expect_close(ws, 4400)
 
 
 async def test_hello_ignores_agents_the_user_does_not_own(db, tc_factory):

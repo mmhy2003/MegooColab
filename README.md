@@ -151,6 +151,13 @@ cd frontend && megoocolab-runner services run e2e -- npx playwright test e2e/que
 # optional: E2E_RUNNER_LOG=1 prints the runner output at the end
 ```
 
+`frontend/e2e/questions-two-agents.spec.ts` covers two agents of one machine answering questions, with the same requirements. The admin's Claude Code agent and an OMP agent are bound to project QTB on one clone and run by one runner, the fake agent playing each program from its own scenario (`FAKEAGENT_SCENARIO`, and `FAKEAGENT_SCENARIO_OMP` through `--scenario-var`). The OMP one asks for MegooColab's tools only through `mcp-megoocolab` and `eval`, which a read-only run denies; the Claude Code one calls `submit_answer`. A question from QTA-1 that goes first to Claude Code is answered by it. One that goes first to OMP is answered by Claude Code after OMP's run, never going to a person, and each agent answers in its own branch (`megoo/QTB-Q2-<agent id, 8 characters>-…`). My agents then says the OMP agent can't call MegooColab's tools in read-only runs and gets no questions until OMP's version changes. It creates the "Two Agents Team" team and the QTA and QTB projects, so it needs a fresh stack. To run it:
+
+```bash
+cd frontend && megoocolab-runner services run e2e -- npx playwright test e2e/questions-two-agents.spec.ts
+# optional: E2E_RUNNER_LOG=1 prints the runner output at the end
+```
+
 ### Git and notifications end-to-end tests
 
 `frontend/e2e/git.spec.ts` covers git integration on the same stack, with the same requirements as the workflow test (the Go toolchain and `git` on the PATH). It starts a fake GitHub Enterprise API on the host (`frontend/e2e/helpers/fakeGit.ts`, on a free port), which the stack reaches as `http://host.docker.internal:<port>` (the compose file maps that name for the backend and worker). An admin adds the connection in Admin → Git with a token and a webhook secret, and **Test** shows the fake login. Project GIT requires a human code review, and its repository is linked to the connection. The fake agent runs GIT-1 to Finish, which reports pull request #1: the task shows "PR open · checks pending" and waits. The fake host then marks it merged, and a signed webhook makes MegooColab look: the task finishes by itself. A forged or unsigned delivery gets 401. GIT-3's pull request #2 is closed without a merge: the workflow escalates `pr_closed`, and **Accept** finishes it.

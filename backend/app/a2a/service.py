@@ -28,6 +28,7 @@ from app.a2a.schemas import (
     QuestionAgent,
     QuestionOut,
     Ref,
+    RunLogEntry,
     Suggestion,
     Target,
     TaskRef,
@@ -505,7 +506,7 @@ async def question_agents(db: AsyncSession, q: Question) -> list[QuestionAgent]:
     out = []
     for a in await project_agents(db, q.target_project_id):
         aid = str(a.id)
-        outcomes = [t["outcome"] for t in q.tries or [] if t["agent_id"] == aid]
+        outcomes = [t["outcome"] for t in routing.counted_tries(q) if t["agent_id"] == aid]
         tried = outcomes[-1] if outcomes else "tried" if aid in (q.tried_agent_ids or []) else None
         waiting_for = q.status == QuestionStatus.queued and q.prefer_only and q.prefer_agent_id == a.id
         out.append(QuestionAgent(id=a.id, name=a.name, program=a.program, state=await routing.agent_state(db, a),
@@ -530,8 +531,47 @@ async def _follow_up_ref(db: AsyncSession, q: Question) -> FollowUpRef | None:
     return FollowUpRef(id=earlier.id, ref=ref_of(await db.get(Project, earlier.target_project_id), earlier))
 
 
-OUTCOME_WORDS = {"failed": "failed", "no_answer": "gave no answer", "stopped": "was stopped by its owner",
-                 "rejected": "had its draft rejected", "violation": "changed files in a read-only session"}
+SYSTEM_SENTENCES = {
+    "git_state_unreadable": "Refused before starting: the worktree's git state could not be checked.",
+    "worktree_failed": "Refused before starting: the worktree could not be prepared.",
+    "files_failed": "Refused before starting: the run's files could not be written.",
+    "adapter_start_failed": "Refused before starting: the agent's program could not be started.",
+}
+OUTCOME_SENTENCES = {"stopped": "Was stopped by its owner.", "rejected": "Had its draft rejected.",
+                     "violation": "Changed files in a read-only session."}
+
+
+def entry_sentence(entry: dict) -> str:
+    """What one ended run of the round did, in one sentence."""
+    outcome, reason = entry.get("outcome"), entry.get("reason")
+    if outcome == "no_answer":
+        if reason and reason.startswith("tool_denied:"):
+            return f"Couldn't call MegooColab's tools ({reason.removeprefix('tool_denied:')} denied)."
+        return "Ended without submitting an answer."
+    if outcome == "failed":
+        if reason == "model_error":
+            return f"Its model returned nothing ({entry.get('detail') or "its program's default model"})."
+        return f"Failed ({reason})." if reason else "Failed."
+    if outcome == "system":
+        return SYSTEM_SENTENCES.get(reason, "The runner dropped the run.")
+    return OUTCOME_SENTENCES.get(outcome, "Tried.")
+
+
+async def run_log(db: AsyncSession, q: Question) -> list[RunLogEntry]:
+    """Each ended run of the round, oldest first, while the question is open."""
+    if q.status not in OPEN_STATUSES:
+        return []
+    out, retries = [], 0
+    for entry in q.tries or []:
+        agent = await db.get(Agent, uuid.UUID(entry["agent_id"]))
+        counted = entry.get("counted", True)  # an entry from before MC-367 is a try
+        if not counted:
+            retries += 1
+        out.append(RunLogEntry(
+            agent=agent.name if agent else "a removed agent", program=agent.program if agent else None,
+            text=entry_sentence(entry), counted=counted, retry=None if counted else retries,
+        ))
+    return out
 
 
 async def human_reason(db: AsyncSession, q: Question) -> HumanReasonOut | None:
@@ -542,21 +582,16 @@ async def human_reason(db: AsyncSession, q: Question) -> HumanReasonOut | None:
         return None
     key = (await db.get(Project, q.target_project_id)).key
     code = q.human_reason
-    if code == HumanReason.all_tried and q.tries:
-        parts = []
-        for t in q.tries:
-            agent = await db.get(Agent, uuid.UUID(t["agent_id"]))
-            parts.append(f"{agent.name if agent else 'a removed agent'} {OUTCOME_WORDS.get(t['outcome'], 'tried')}")
-        tries = ", ".join(parts)
+    if code == HumanReason.all_tried:
         who = "Every agent it was sent to" if q.prefer_only else f"Every agent of {key}"
-        text, short = f"{who} has tried: {tries}.", tries
-    elif code == HumanReason.all_tried:
-        text, short = f"Every agent of {key} has tried.", "every agent has tried"
+        log = await run_log(db, q)
+        text = f"{who} has tried."
+        short = "; ".join(f"{e.agent}: {e.text.removesuffix('.')}" for e in log) or "every agent has tried"
     elif code == HumanReason.tries_used:
         text, short = f"{q.attempts} tries used.", f"{q.attempts} tries used"
     elif code == HumanReason.system_retries_used:
-        text = f"The runner kept dropping the run ({SYSTEM_RETRY_CAP} system retries)."
-        short = "the runner kept dropping the run"
+        text = f"The run was dropped or refused {SYSTEM_RETRY_CAP} times."
+        short = f"the run was dropped or refused {SYSTEM_RETRY_CAP} times"
     else:
         text, short = f"No agent of {key} can answer it.", f"no agent of {key} can answer it"
     return HumanReasonOut(code=code, text=text, short=short)
@@ -594,7 +629,7 @@ async def question_out(db: AsyncSession, user: User, q: Question) -> QuestionOut
         can_withdraw=is_open and await may_withdraw(db, user, q), human_reason=await human_reason(db, q),
         can_retry=resendable and q.status == QuestionStatus.needs_human, can_assign=resendable,
         resends_left=max(0, RESEND_LIMIT - q.resends),
-        resent_by=Ref(id=resent_by.id, name=resent_by.name) if resent_by else None,
+        resent_by=Ref(id=resent_by.id, name=resent_by.name) if resent_by else None, run_log=await run_log(db, q),
     )
 
 

@@ -300,6 +300,7 @@ async def _base_fields(db: AsyncSession, agents: list[Agent], viewer: User) -> l
             "problems": agent_problems(
                 a.id, a.owner_id, viewer, bool(a.model or a.effort), a.program, stages=bool(a.stage_models)
             ),
+            "answers_blocked": registry.answers_blocked(a.id),
             "bindings": bindings.get(a.id, []),
             "runner": runner_info(a.id),
             "machine": _machine(tokens.get(a.runner_token_id), a.owner_id, viewer),
