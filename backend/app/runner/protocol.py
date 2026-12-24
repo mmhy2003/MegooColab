@@ -69,6 +69,9 @@ class AgentStatus(_FromRunner):
     agent_id: uuid.UUID
     available: bool
     problems: Problems = []
+    # False: the agent can't call MegooColab's tools in read-only runs, so it can't answer questions. Sent only to a
+    # server whose welcome asked (read_only_tools_report); None: no such report.
+    read_only_tools: bool | None = None
 
 
 class RunUpdate(_FromRunner):
@@ -249,6 +252,7 @@ class Welcome(BaseModel):
     user_id: uuid.UUID
     agents: list[WelcomeAgent]
     grace_seconds: int = 0  # how long the runner may keep its runs going after a drop; 0: stop them at once
+    read_only_tools_report: bool = True  # this server takes agent_status.read_only_tools
 
 
 class RunTask(BaseModel):

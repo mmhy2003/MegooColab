@@ -542,3 +542,49 @@ async def test_tries_record_their_outcomes(client, db):
         assert (q.tries, q.attempts) == ([{"agent_id": a1["id"], "outcome": "stopped"}], 1)
     finally:
         _cleanup(m1)
+
+
+OMP_BLOCKED = "OMP 19.8.9 can't call MegooColab tools in read-only runs"
+
+
+def _block(conn, agent, read_only_tools=False):
+    conn.set_availability(uuid.UUID(agent["id"]), True, [OMP_BLOCKED], read_only_tools)
+
+
+async def test_routing_skips_an_agent_that_cannot_answer(client, db):
+    m1, m2, asker = await _world(client, db)
+    blocked = await _agent(client, m1)
+    able = await _agent(client, m2)
+    await _online(m1, blocked)
+    await _online(m2, able)
+    _block(registry._conns[m1.id], blocked)
+    try:
+        qid = await _question(db, asker)
+        [run] = await _runs(db, qid)
+        assert str(run.agent_id) == able["id"]
+    finally:
+        _cleanup(m1, m2)
+
+
+async def test_blocked_agent_is_taken_again_after_a_new_status(client, db):
+    m1, _m2, asker = await _world(client, db)
+    agent = await _agent(client, m1)
+    await _online(m1, agent)
+    conn = registry._conns[m1.id]
+    _block(conn, agent)
+    try:
+        async with SessionLocal() as s:
+            assert await routing.agent_state(s, await s.get(Agent, uuid.UUID(agent["id"]))) == "offline"
+        qid = await _question(db, asker)
+        assert await _runs(db, qid) == []
+        assert (await db.get(Question, qid)).status == QuestionStatus.queued  # not needs_human: it may come back
+
+        assert conn.set_availability(uuid.UUID(agent["id"]), True, []) is True  # the block is gone: a change
+        async with SessionLocal() as s:
+            await routing.route_queued(s)
+            await s.commit()
+        [run] = await _runs(db, qid)
+        assert str(run.agent_id) == agent["id"]
+        assert (await db.get(Question, qid, populate_existing=True)).status == QuestionStatus.routed
+    finally:
+        _cleanup(m1)

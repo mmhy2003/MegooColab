@@ -88,7 +88,7 @@ async def candidates(db: AsyncSession, q: Question) -> list[Agent]:
     ).scalars().all()
     out: list[tuple[bool, bool, int, uuid.UUID, Agent]] = []
     for a in agents:
-        if a.id in tried or not registry.is_available(a.id):
+        if a.id in tried or not registry.is_available(a.id) or registry.answers_blocked(a.id):
             continue
         if q.prefer_only and not preferred(q, a):
             continue
@@ -113,7 +113,7 @@ async def active_runs(db: AsyncSession, agent_id: uuid.UUID) -> int:
 async def agent_state(db: AsyncSession, a: Agent) -> str:
     """"free", "busy" or "offline", as askers and the picker see an agent."""
     online = registry.is_available(a.id) and registry.agent_supports(a.id, WORKFLOW_CAPABILITY)
-    if not online:
+    if not online or registry.answers_blocked(a.id):  # it can't answer: to askers it is as good as offline
         return "offline"
     return "busy" if await active_runs(db, a.id) >= a.max_concurrent_runs else "free"
 

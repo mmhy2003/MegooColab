@@ -208,3 +208,25 @@ async def test_delete_agent_with_an_unfinished_workflow_409(db, tc_factory):
     await db.execute(update(TaskWorkflow).where(TaskWorkflow.task_id == b.task_id).values(status="finished"))
     await db.commit()
     assert tc.delete(f"/api/agents/{b.agent['id']}").status_code == 204
+
+
+async def test_mine_says_whether_questions_are_blocked(client, db):
+    import uuid
+
+    from app.runner.registry import registry
+    from tests.agent_runs.test_dispatch import _fake_conn, _FakeSocket
+
+    me = await make_user(db)
+    await login(client, me)
+    a = await _agent(client, program="omp")
+    conn = await _fake_conn(me, a, _FakeSocket())
+    try:
+        [mine] = (await client.get("/api/agents/mine")).json()
+        assert mine["answers_blocked"] is False
+        conn.set_availability(uuid.UUID(a["id"]), True, ["OMP 19.8.9 can't call MegooColab tools in read-only runs"],
+                              False)
+        [mine] = (await client.get("/api/agents/mine")).json()
+        assert mine["answers_blocked"] is True
+        assert "OMP 19.8.9 can't call MegooColab tools in read-only runs" in mine["problems"]
+    finally:
+        registry._conns.pop(me.id, None)

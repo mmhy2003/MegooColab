@@ -58,6 +58,7 @@ class RunnerConn:
         self.last_seen = time.monotonic()
         self.problems: dict[uuid.UUID, list[str]] = {}
         self._available: set[uuid.UUID] = set()
+        self.answers_blocked: set[uuid.UUID] = set()  # agents the runner says can't call our tools in read-only runs
         self.owned_agents: set[uuid.UUID] = set()  # the agents linked to its token, as of the last welcome
         self.last_welcome: dict | None = None
         self.run_limits: dict[uuid.UUID, int] = {}  # each agent's runs at once, as the runner was last welcomed with
@@ -73,19 +74,27 @@ class RunnerConn:
     def available(self) -> frozenset[uuid.UUID]:
         return frozenset(self._available)
 
-    def set_availability(self, agent_id: uuid.UUID, available: bool, problems: list[str]) -> bool:
-        """Record a report; True if the agent's availability changed."""
-        changed = (agent_id in self._available) != available
+    def set_availability(
+        self, agent_id: uuid.UUID, available: bool, problems: list[str], read_only_tools: bool | None = None
+    ) -> bool:
+        """Record a report; True if the agent's availability, or whether it can answer questions, changed."""
+        blocked = read_only_tools is False
+        changed = (agent_id in self._available) != available or (agent_id in self.answers_blocked) != blocked
         if available:
             self._available.add(agent_id)
         else:
             self._available.discard(agent_id)
+        if blocked:
+            self.answers_blocked.add(agent_id)
+        else:
+            self.answers_blocked.discard(agent_id)
         self.problems[agent_id] = problems
         return changed
 
     def retain_agents(self, agent_ids: set[uuid.UUID]) -> None:
         """Forget agents that no longer exist (deleted while connected)."""
         self._available &= agent_ids
+        self.answers_blocked &= agent_ids
         self.problems = {k: v for k, v in self.problems.items() if k in agent_ids}
 
     def touch(self) -> None:
@@ -149,6 +158,10 @@ class RunnerRegistry:
 
     def is_available(self, agent_id: uuid.UUID) -> bool:
         return any(agent_id in conn.available for conn in self._live())
+
+    def answers_blocked(self, agent_id: uuid.UUID) -> bool:
+        """Its runner says it can't call MegooColab's tools in read-only runs, so it can't answer questions."""
+        return any(agent_id in conn.answers_blocked for conn in self._live())
 
     def agent_supports(self, agent_id: uuid.UUID, capability: str) -> bool:
         conn = self.conn_for_agent(agent_id)
