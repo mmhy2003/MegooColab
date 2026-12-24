@@ -116,7 +116,8 @@ test("a question that fell back to a person is tried again and answered", async 
     .toBe("needs_human");
   await page.goto(`/questions/${question.id}`);
   await expect(page.getByText("Needs a human answer")).toBeVisible();
-  await expect(page.getByText(`Every agent of QRB has tried: ${AGENT_NAME} gave no answer.`)).toBeVisible();
+  await expect(page.getByText("Every agent of QRB has tried.")).toBeVisible();
+  await expect(page.getByText("Ended without submitting an answer.")).toBeVisible();
   await expect(page.getByText("3 of 3 re-sends left")).toBeVisible();
 
   // 2. the runner comes back with an agent that answers

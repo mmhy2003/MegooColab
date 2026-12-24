@@ -117,6 +117,14 @@ class AssignIn(BaseModel):
     agent_id: uuid.UUID | None  # None: any agent of the project (the preference is removed)
 
 
+class RunLogEntry(BaseModel):
+    agent: str  # the agent's name, "a removed agent" once it is gone
+    program: str | None  # None for a removed agent
+    text: str  # what the run did, one sentence
+    counted: bool  # a try; False: a system retry that doesn't count against the agent
+    retry: int | None  # the system retry's number in the round, None for a try
+
+
 QuestionSource = Literal["agent", "web", "ide"]  # an agent's run, the web app, an IDE's personal token
 
 
@@ -154,6 +162,7 @@ class QuestionOut(BaseModel):
     can_assign: bool  # with a person or queued, and the viewer may re-send (not the limit)
     resends_left: int
     resent_by: Ref | None
+    run_log: list[RunLogEntry] = []  # each ended run of the round, oldest first; empty unless open
 
 
 class AskQuestionOut(BaseModel):
