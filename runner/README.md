@@ -6,7 +6,7 @@ the agent in a git worktree and reports progress back.
 
 ## Requirements
 
-- Node.js 20 or newer with `npx` on the PATH (the agent adapters are started through it).
+- Node.js 22 or newer with `npx` on the PATH (the agent adapters are started through it).
 - `git`.
 - A MegooColab personal access token with the **runner** scope (Profile, Tokens).
 
