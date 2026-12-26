@@ -1,16 +1,16 @@
 {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "description": "Runs coding agents on this machine for MegooColab",
     "homepage": "https://github.com/mmhy2003/MegooColab",
     "license": "Unknown",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/mmhy2003/MegooColab/releases/download/runner-v0.15.0/megoocolab-runner_0.15.0_windows_amd64.zip",
-            "hash": "5a88b9f1e71e608ca412c4f47b1ca0b0ab697bb4f9503d0f7133e254a232130d"
+            "url": "https://github.com/mmhy2003/MegooColab/releases/download/runner-v0.16.0/megoocolab-runner_0.16.0_windows_amd64.zip",
+            "hash": "966c348547174d65b626a36b266dcc25b6423b83e65859b4c7c173055f9936af"
         },
         "arm64": {
-            "url": "https://github.com/mmhy2003/MegooColab/releases/download/runner-v0.15.0/megoocolab-runner_0.15.0_windows_arm64.zip",
-            "hash": "9f41a4b7d8c4592db1b04ccecafa5dcdb374b1a7d059827450d01e821b88f364"
+            "url": "https://github.com/mmhy2003/MegooColab/releases/download/runner-v0.16.0/megoocolab-runner_0.16.0_windows_arm64.zip",
+            "hash": "005a712f67bfa2276123c49f73db586560efee25043d13c145ec937930d5e2ed"
         }
     },
     "bin": "megoocolab-runner.exe",
