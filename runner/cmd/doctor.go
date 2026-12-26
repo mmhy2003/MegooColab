@@ -20,7 +20,7 @@ import (
 	"github.com/mmhy2003/megoocolab/runner/internal/jobs"
 )
 
-const nodeHint = "Install Node.js 20+ from https://nodejs.org — the Claude Code and Codex adapters run on it"
+const nodeHint = "Install Node.js 22+ from https://nodejs.org — the Claude Code and Codex adapters run on it"
 
 type checkResult struct {
 	Name string
@@ -151,8 +151,8 @@ func (d doctor) checkNode() checkResult {
 	if err != nil {
 		return checkResult{Name: name, Hint: fmt.Sprintf("unrecognized node version %q. %s", ver, nodeHint)}
 	}
-	if major < 20 {
-		return checkResult{Name: name, Hint: fmt.Sprintf("found %s, need 20 or newer. %s", ver, nodeHint)}
+	if major < 22 {
+		return checkResult{Name: name, Hint: fmt.Sprintf("found %s, need 22 or newer. %s", ver, nodeHint)}
 	}
 	if _, err := d.lookPath("npx"); err != nil {
 		return checkResult{Name: name, Hint: "npx was not found on PATH (it ships with Node.js). " + nodeHint}

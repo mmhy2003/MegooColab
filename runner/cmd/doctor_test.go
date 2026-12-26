@@ -40,7 +40,7 @@ func TestDoctorReportsMissingNode(t *testing.T) {
 	if res.OK {
 		t.Fatal("expected failure")
 	}
-	if !strings.Contains(res.Hint, "Install Node.js 20+ from https://nodejs.org") {
+	if !strings.Contains(res.Hint, "Install Node.js 22+ from https://nodejs.org") {
 		t.Fatalf("hint = %q", res.Hint)
 	}
 	if got := res.Line(); !strings.HasPrefix(got, "[FAIL] node: ") {
@@ -49,7 +49,7 @@ func TestDoctorReportsMissingNode(t *testing.T) {
 }
 
 func TestDoctorMissingNpx(t *testing.T) {
-	d := doctor{lookPath: fakeLook("npx"), run: fakeRun("v20.1.0")}
+	d := doctor{lookPath: fakeLook("npx"), run: fakeRun("v22.1.0")}
 	if res := d.checkNode(); res.OK || !strings.Contains(res.Hint, "npx") {
 		t.Fatalf("got %+v", res)
 	}
@@ -60,6 +60,10 @@ func TestDoctorNodeVersionTooOld(t *testing.T) {
 	res := d.checkNode()
 	if res.OK || !strings.Contains(res.Hint, "v18.19.0") || !strings.Contains(res.Hint, "https://nodejs.org") {
 		t.Fatalf("got %+v", res)
+	}
+	d.run = fakeRun("v20.19.0")
+	if res := d.checkNode(); res.OK || !strings.Contains(res.Hint, "v20.19.0") || !strings.Contains(res.Hint, "need 22 or newer") {
+		t.Fatalf("v20 should be refused: %+v", res)
 	}
 	d.run = fakeRun("v22.3.1")
 	if res := d.checkNode(); !res.OK {
@@ -115,7 +119,7 @@ func TestDoctorConfigMissing(t *testing.T) {
 func TestDoctorRunExitsNonZeroOnFailure(t *testing.T) {
 	d := doctor{
 		lookPath: fakeLook("git"),
-		run:      fakeRun("v20.0.0"),
+		run:      fakeRun("v22.0.0"),
 		load:     func() (config.Config, error) { return config.Config{}, errors.New("nope") },
 	}
 	var out bytes.Buffer
