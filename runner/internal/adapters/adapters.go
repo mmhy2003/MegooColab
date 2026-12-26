@@ -82,10 +82,10 @@ func forOS(goos, program string, getenv func(string) string, lookPath func(strin
 	var env []string
 	switch program {
 	case ClaudeCode:
-		pkg = "@agentclientprotocol/claude-agent-acp@0.94.0"
+		pkg = "@agentclientprotocol/claude-agent-acp@0.120.1"
 		env = append([]string(nil), claudeEnv...)
 	case Codex:
-		pkg = "@agentclientprotocol/codex-acp@2.3.0" // replaces the deprecated @zed-industries/codex-acp
+		pkg = "@agentclientprotocol/codex-acp@2.18.0" // replaces the deprecated @zed-industries/codex-acp
 	case Omp:
 	default:
 		return Spec{}, fmt.Errorf("adapters: unknown program %q", program)
