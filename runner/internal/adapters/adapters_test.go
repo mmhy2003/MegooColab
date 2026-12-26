@@ -71,11 +71,11 @@ func TestDefaultSpecs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/claude-agent-acp@0.94.0"}) {
+	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/claude-agent-acp@0.120.1"}) {
 		t.Fatalf("claude spec = %+v", s)
 	}
 	s, _ = forOS("linux", "codex", noEnv, lookAll, t.TempDir())
-	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/codex-acp@2.3.0"}) {
+	if s.Command != "npx" || !reflect.DeepEqual(s.Args, []string{"-y", "@agentclientprotocol/codex-acp@2.18.0"}) {
 		t.Fatalf("codex spec = %+v", s)
 	}
 	for _, program := range []string{ClaudeCode, Codex} {

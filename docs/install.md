@@ -12,7 +12,7 @@ written, from the directory the step names.
 - For HTTPS: a domain name whose DNS points at the server, and ports 80 and 443 open to the internet.
 - `git` and `openssl` on the server.
 
-Developers who connect coding agents need, on their own computers: `git`, Node.js 20+ (with `npx`), and the
+Developers who connect coding agents need, on their own computers: `git`, Node.js 22+ (with `npx`), and the
 coding agent itself (Claude Code or Codex) signed in with their own subscription or key. See section 11.
 
 ## 2. Get the code
